@@ -414,7 +414,7 @@ identity (§8.1.4). The full normative text is SPEC §8.1.9; the rules it fixes:
 
 New in 0.104.0. The `vision` capability is a chat completion whose input holds
 one or more **images** next to the text prompt. It serves the per-shot steps
-that describe or read keyframes (§8.10.5). In this version no step uses it: it
+that describe or read keyframes (SPEC.md §8.10.5). In this version no step uses it: it
 is defined first so that those steps can bind to it.
 
 **Binding: an explicit choice only.** `vision` is **off** until
@@ -451,10 +451,10 @@ location that the corpus did not give it.
 
 **Response.** The text of the first answer, as for `chat`. An empty answer is a
 valid answer. A model that rejects images, an HTTP error and a body that does
-not decode are provider errors, with the codes of the chat path (§14.5).
+not decode are provider errors, with the codes of the chat path (df-008 §14.5).
 
 **Identity.** The vision provider, the normalized `base_url` and the model are
-part of the derivation identity (§8.6.7) of every output that a vision step
+part of the derivation identity (td-003 §8.6.7) of every output that a vision step
 produces, together with that step's own prompt. A change re-derives those
 outputs only. `vision` is **not** part of the embed identity (8.1.4): it is
 runtime-swappable, like `chat`.

@@ -109,7 +109,7 @@ model:
   chat:
     provider: mistral
     model: mistral-small-2506
-  vision:                                  # image input (SPEC.md 8.1.10). Off until provider is set:
+  vision:                                  # image input (td-001 §8.1.10). Off until provider is set:
     provider: ""                           # never auto-selected, so frames never leave for a
     model: ""                              # provider nobody named. e.g. a Qwen-VL model on vLLM
   ocr:
