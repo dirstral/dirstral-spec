@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.104.0`
+**Current spec version:** `0.105.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -61,6 +61,63 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Error `data` envelope (`{"code": ..., "retryable": ...}`) was not documented
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
+
+## 0.105.0: shot captions
+
+One new optional step, one new `rep_type`, one additive table, one new error
+code and four config keys (`MINOR` per the pre-1.0 policy). It is off by
+default: an index without it has no rows and no change in any result.
+
+- §8.11 (new) **Shot captions.** A vision model (§8.1.10) describes each shot
+  (§8.10) from its keyframes, and the captions become searchable chunks with
+  the shot's time range.
+  - §8.11.1: `media.captions.{enabled, prompt, image_height, max_images}`.
+    `enabled` needs shots and an explicit `model.vision.provider`, else
+    `CONFIG_INVALID`. A vision binding with no credential is off: one warning,
+    no captions.
+  - §8.11.2: captioning is its own step, after shot detection in the same
+    scan. It never re-derives other representations and never holds back the
+    done marker.
+  - §8.11.3: one request for each shot, with up to `max_images` keyframes
+    (default `1`, the measured setup; evenly chosen when a long shot has
+    more; the model server must accept that many) as JPEG at `image_height`
+    (never scaled up), and the prompt unchanged. The default prompt is
+    domain-neutral, names no person, and asks for a JSON object. A
+    **structured** answer (a JSON object with a string `caption`) gives the
+    chunk text, the span `entities` (from an `entities` string array) and one
+    attribute for each other scalar member. Any other answer is a **plain**
+    caption. An empty answer is valid and is not requested again.
+  - §8.11.4: one `caption` representation for each video, one chunk for each
+    non-empty caption, `derivation: generated`. It is written only when every
+    current shot has an answer under the current identity, so a prompt or
+    model change replaces a video's captions in one step. A media change
+    retires it, also while captions are off, and earlier shots of changed
+    media are not current for captions. The §9.9 entity and §9.10 attribute
+    filters select caption hits.
+  - §8.11.5: the caption identity (vision provider, endpoint and model, the
+    prompt hash, `image_height`, `max_images`, `max_keyframe_gap_s`). The raw
+    answer of each shot is stored, keyed by the time range, the content and
+    the identity: a failed shot is requested again alone, a re-detection that
+    keeps a range keeps its caption, and a change to the parse rules rebuilds
+    the representations with no new vision request. The one exception is an
+    answer that the secret screen withholds: it is stored empty, so a later
+    rule change cannot parse it again.
+  - §8.11.6: a failure of one shot never sets `status="error"` and never
+    retires a representation; the step SHOULD stop for the run on an error
+    that every request repeats: at once on authentication, `401`, `403` or
+    `404`, and on `400` only after 10 in a row with no success. A `400` from
+    one oversized request fails that shot alone.
+- §5.2 adds the `caption` `rep_type` and its `meta_json`. §5.8 (new) adds the
+  additive table `media_shot_captions`. No `PRAGMA user_version` bump.
+- §9.9 and §9.10: caption hits are eligible (entities and attributes, never an
+  event or sources). The `search` and `ask` schema descriptions say so.
+- §14.4 adds `CAPTIONS_FAILED`. §16.2 adds the `media.captions` block.
+- Mirrors: td-001 0.14.0, bs-011 0.25.0, df-003 0.12.0, df-005 0.5.0,
+  df-008 0.8.0, errors taxonomy. The new §8.11 has no numbered document yet
+  (MIGRATION.md: To do).
+- Motivation: archive enrichment. The prototype measured 181 s of caption time
+  for each video-hour on an L4 with a Qwen-VL model, one keyframe per shot,
+  and a JSON answer with a caption and per-shot fields.
 
 ## 0.104.0: image input (`vision`) as a capability
 

@@ -1,7 +1,7 @@
 # td-001: Provider model & capability activation
 
 - **ID:** td-001
-- **Version:** 0.13.0
+- **Version:** 0.14.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -414,8 +414,8 @@ identity (§8.1.4). The full normative text is SPEC §8.1.9; the rules it fixes:
 
 New in 0.104.0. The `vision` capability is a chat completion whose input holds
 one or more **images** next to the text prompt. It serves the per-shot steps
-that describe or read keyframes (SPEC.md §8.10.5). In this version no step uses it: it
-is defined first so that those steps can bind to it.
+that describe or read keyframes (SPEC.md §8.10.5). Shot captions (SPEC.md
+§8.11, new in spec 0.105.0) are the first step that uses it.
 
 **Binding: an explicit choice only.** `vision` is **off** until
 `model.vision.provider` names a profile. It is **never auto-selected**, also
@@ -713,6 +713,7 @@ it MUST NOT make ingestion fail.
 
 ## Changelog
 
+- **0.14.0**: mirrors spec 0.105.0: §8.1.10 names shot captions (SPEC.md §8.11) as the first step that uses `vision`. No change to the capability.
 - **0.13.0**: mirrors spec 0.104.0: §8.1.2 gains the `vision` column (footnote ⁴: `kind: openai` vision is endpoint- and model-dependent); §8.1.10 (new) image input: an explicit binding only (never auto-selected), inline base64 request shapes per kind, the request bound, errors, identity and privacy.
 - **0.12.0**: §8.2 (spec 0.99.0): a well-formed STT response with empty text and no segment that holds text is a **no-speech result**, a successful decode, not a provider error; a malformed response stays an error. §8.2.3/§8.2.4: a no-speech identifier response that reports no language is no signal. §8.1.2: the extraction-engine list names `libreoffice`. A segment with a `start` or an `end` but no `text` is malformed. The Gemini generated text is the text field of the normalized response.
 - **0.11.0**: §8.8 (spec 0.85.0): pointers to the `media.language` pin rules and

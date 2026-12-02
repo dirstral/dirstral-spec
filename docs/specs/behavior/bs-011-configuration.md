@@ -1,7 +1,7 @@
 # bs-011: Configuration (single file)
 
 - **ID:** bs-011
-- **Version:** 0.24.0
+- **Version:** 0.25.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -339,6 +339,11 @@ media:
     timeout: 10m              # serve only: flat floor of the bound on one call
     timeout_per_media_second: 1.0  # serve only: seconds of bound per second of media
     max_keyframe_gap_s: 60    # longest time between two keyframes of one shot
+  captions:                   # shot captions (SPEC.md §8.11). Off by default. Needs shots and model.vision.
+    enabled: false
+    # prompt: "..."           # unset = the default prompt of SPEC.md §8.11.3; set but empty is CONFIG_INVALID
+    image_height: 720         # keyframe height sent; never scaled up
+    max_images: 1             # keyframes in one request, 1..8; the model server must accept that many
 
 rerank:
   # Reranking auto-activates when a provider credential is present
@@ -456,6 +461,7 @@ security:
 
 ## Changelog
 
+- **0.25.0**: mirrors spec 0.105.0 (SPEC.md §8.11.1, §16.2): the template lists the `media.captions` block (`enabled` `false` by default, `prompt` unset for the default prompt, `image_height` `720`, `max_images` `1`).
 - **0.24.0**: mirrors spec 0.104.0 (SPEC.md §8.1.10, §16.2): the template lists the `model.vision` block (`provider`, `model`); vision is off until `provider` is set and is never auto-selected.
 - **0.23.0**: mirrors spec 0.103.0 (SPEC.md §8.10.1, §16.2): the template lists the `media.shots` block (`detector` `off` by default, `threshold` `0.2`, `min_shot_s` `0.5`, `base_url`, `timeout` `10m`, `timeout_per_media_second` `1.0`, `max_keyframe_gap_s` `60`).
 - **0.22.0**: mirrors spec 0.102.0 (SPEC.md §8.9.1, §16.2): the template lists the `recognize` block (`provider` `off` by default, `base_url`, `serve_command`, `timeout` `10m`, `timeout_per_media_second` `2.0`), which the reference implementation already reads.

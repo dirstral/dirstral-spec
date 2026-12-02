@@ -1,7 +1,7 @@
 # df-003: SQLite metadata schema
 
 - **ID:** df-003
-- **Version:** 0.11.0
+- **Version:** 0.12.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -61,7 +61,7 @@ other described the wire, without saying which was which.
 
 - `rep_id` (PK)
 - `doc_id` (FK)
-- `rep_type` (`raw_text | extracted_markdown | transcript | annotation_text | annotation_json | summary | editorial | recognition`)
+- `rep_type` (`raw_text | extracted_markdown | transcript | annotation_text | annotation_json | summary | editorial | recognition | caption`)
 - `rep_hash` (stable; changes when the rep changes)
 - `created_unix`
 - `meta_json` (MUST include provider/model for OCR/transcription/annotation when applicable)
@@ -315,6 +315,7 @@ and behaves exactly as before.
 
 ## Changelog
 
+- **0.12.0**: mirrors spec 0.105.0: the `caption` `rep_type` and its `meta_json` (SPEC.md §5.2, §8.11), and the additive table `media_shot_captions` (`doc_id`, `start_ms`, `end_ms`, `content_hash`, `identity_hash`, `answer`, `created_unix`; unique per document, time range, content and identity), SPEC.md §5.8. The table is not searched; no `user_version` bump.
 - **0.11.0**: mirrors spec 0.103.0: the additive tables `media_shot_sets` (one row per document with a detection: `detector`, `identity_json`, `content_hash`, `created_unix`, optional `failed_unix`) and `media_shots` (`doc_id`, `shot_index`, `start_ms`, `end_ms`; unique per document and index), SPEC.md §5.7 and §8.10. Not searched; no `user_version` bump.
 - **0.10.0**: mirrors spec 0.102.0: the `recognition` `rep_type` and its `meta_json` (SPEC.md §5.2, §8.9). The reference implementation has written this type since design 0004; the enum now lists it. Additive.
 - **0.9.0**: mirrors spec 0.101.0: the `editorial` `rep_type` and its `meta_json` (SPEC.md §7.11), and the `document` `span_kind`, written for an `editorial` chunk with whole-document scope so that it can carry the annotation fields. Additive; an index with no import is unchanged.

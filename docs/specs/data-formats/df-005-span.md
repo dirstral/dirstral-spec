@@ -1,7 +1,7 @@
 # df-005: Span
 
 - **ID:** df-005
-- **Version:** 0.4.0
+- **Version:** 0.5.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -76,7 +76,10 @@ require a client to read it in order to rank or filter correctly.
 
 All four fields are **optional and additive**, exactly as `speaker` is: a
 consumer that does not recognize them MUST treat the span as it did before. A
-chunk that is not a recognition or editorial annotation carries none of them.
+shot caption chunk (SPEC.md §8.11) can carry `entities` and `attributes`, from
+a structured caption answer, and never `event` or `sources`; its `derivation`
+is `generated`. Any other chunk that is not a recognition or editorial
+annotation carries none of them.
 
 ### Editorial annotation metadata on a `time` or `document` span
 
@@ -227,6 +230,7 @@ above.
 
 ## Changelog
 
+- **0.5.0**: spec 0.105.0: a shot caption chunk (SPEC.md §8.11) uses the `time` span fields `entities` and `attributes`, from a structured caption answer, with `derivation` `generated`. Additive.
 - **0.4.0**: spec 0.101.0: the `editorial` annotation (SPEC.md §7.11) uses the
   `time` span fields `entities`, `event`, `attributes` and `sources`, with fixed
   events `appears`, `segment` and `description` and no `derivation`. The
