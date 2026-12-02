@@ -5745,7 +5745,7 @@ captions off.
 | `media.captions.enabled` | `false` | Caption the shots of each video. |
 | `media.captions.prompt` | the default prompt (§8.11.3) | The text that goes with the images of each request. |
 | `media.captions.image_height` | `720` | The height in pixels of each keyframe image that the daemon sends (§8.11.3). |
-| `media.captions.max_images` | `4` | The largest number of keyframe images in the request for one shot, `1` to `8` (§8.11.3). |
+| `media.captions.max_images` | `1` | The largest number of keyframe images in the request for one shot, `1` to `8` (§8.11.3). |
 
 These configurations are `CONFIG_INVALID` at startup:
 
@@ -5790,6 +5790,13 @@ media.captions.max_images`:
 * when `k <= M`, the request holds every keyframe, in time order;
 * when `k > M`, the request holds `M` of them: for `j` from `0` to `M - 1`,
   the keyframe with index `floor((j + 0.5) * k / M)`, in time order.
+
+With the default `M = 1`, each shot is described from one keyframe: the middle
+one of a shot with several. A model server limits the images of one request
+and its context length; a server that accepts fewer images than a request
+holds answers with an error (§8.11.6). An operator who raises `max_images`
+MUST configure the server to accept that number of images of
+`image_height` pixels in one request.
 
 The daemon decodes the frame at each keyframe time and scales it to a height
 of `media.captions.image_height` pixels with the aspect ratio kept. It never
@@ -5962,12 +5969,20 @@ representation. The daemon:
 * stores nothing for the shot, so the next scan requests it again
   (§8.11.5).
 
-**A failure that every request repeats.** An authentication error, or a
-response status of `400`, `401`, `403` or `404` from the vision provider, will
-probably fail every later request too: a wrong key, or a model that does not
-read images. The daemon SHOULD then stop the caption step for the rest of the
-run and log the cause once, and not send one failing request for each shot of
-the corpus.
+**A failure that every request repeats.** Some failures will probably fail
+every later request too, and the daemon SHOULD then stop the caption step for
+the rest of the run and log the cause once, and not send one failing request
+for each shot of the corpus:
+
+* an authentication error, or a response status of `401`, `403` or `404`
+  (a wrong key, or a model that the endpoint does not serve): stop at once;
+* a response status of `400` only when `10` requests in a row fail with it and
+  no request succeeds between them (a model that does not read images, or a
+  server that rejects every request).
+
+A `400` that one request causes, for example a shot with more images or tokens
+than the server accepts, is a failure of that shot alone. It does not stop the
+step.
 
 When the daemon stops (its own context ends), the failure says nothing about
 the shot, and the run's abort handling applies.
@@ -8802,7 +8817,7 @@ media:
     enabled: false
     # prompt: "..."           # unset = the default prompt of §8.11.3; set but empty is CONFIG_INVALID
     image_height: 720         # keyframe height sent; never scaled up
-    max_images: 4             # keyframes in one request, 1..8
+    max_images: 1             # keyframes in one request, 1..8; the model server must accept that many
 
 rerank:
   # Reranking auto-activates when a provider credential is present

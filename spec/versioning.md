@@ -79,7 +79,8 @@ default: an index without it has no rows and no change in any result.
     scan. It never re-derives other representations and never holds back the
     done marker.
   - §8.11.3: one request for each shot, with up to `max_images` keyframes
-    (evenly chosen when a long shot has more) as JPEG at `image_height`
+    (default `1`, the measured setup; evenly chosen when a long shot has
+    more; the model server must accept that many) as JPEG at `image_height`
     (never scaled up), and the prompt unchanged. The default prompt is
     domain-neutral, names no person, and asks for a JSON object. A
     **structured** answer (a JSON object with a string `caption`) gives the
@@ -103,7 +104,9 @@ default: an index without it has no rows and no change in any result.
     rule change cannot parse it again.
   - §8.11.6: a failure of one shot never sets `status="error"` and never
     retires a representation; the step SHOULD stop for the run on an error
-    that every request repeats (authentication, `400`/`401`/`403`/`404`).
+    that every request repeats: at once on authentication, `401`, `403` or
+    `404`, and on `400` only after 10 in a row with no success. A `400` from
+    one oversized request fails that shot alone.
 - §5.2 adds the `caption` `rep_type` and its `meta_json`. §5.8 (new) adds the
   additive table `media_shot_captions`. No `PRAGMA user_version` bump.
 - §9.9 and §9.10: caption hits are eligible (entities and attributes, never an
