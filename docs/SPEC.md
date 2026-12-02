@@ -5875,8 +5875,12 @@ The span carries the `entities` and the attributes of a structured answer
 Caption chunks are ordinary text hits for search, `ask` and citations (§9.2,
 §9.3), and the time-window filter (§9.8) selects them by their span. The
 entity filter (§9.9) and the attribute filter (§9.10) select caption hits by
-their `entities` and attributes, as they select recognition hits. An `events`
-or `sources` filter (§9.9, §9.11) never selects a caption hit.
+their `entities` and attributes, as they select recognition hits. A caption's
+`entities` are names as the model wrote them (trimmed), not ids of a
+dictionary, so an `entities` value matches a caption name literally and
+case-sensitively: `Alice Smith` matches a caption entity `Alice Smith`, and
+`person:alice` does not. An `events` or `sources` filter (§9.9, §9.11) never
+selects a caption hit.
 
 **When the daemon writes it.** The daemon writes the `caption` representation
 of a video only when every current shot of the video has a stored answer
