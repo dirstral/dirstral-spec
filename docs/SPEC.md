@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.104.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.105.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -624,7 +624,7 @@ The exact SQL types may vary; semantics must match.
 
 * `rep_id` (PK)
 * `doc_id` (FK)
-* `rep_type` (`raw_text|extracted_markdown|transcript|annotation_text|annotation_json|summary|editorial|recognition`)
+* `rep_type` (`raw_text|extracted_markdown|transcript|annotation_text|annotation_json|summary|editorial|recognition|caption`)
 * `rep_hash` (stable; changes when rep changes)
 * `created_unix`
 * `meta_json` (must include provider/model for OCR/transcription/annotations when applicable)
@@ -712,6 +712,23 @@ capability (§8.9) returned for one media document. It is model-derived. Its
 The per-annotation attribution (`entities`, `event`, `attributes`, `sources`,
 `derivation`) lives on each chunk's `time` span `extra_json` (§5.4, df-005),
 not in `meta_json`.
+
+**Caption meta_json requirements (§8.11)**
+
+A `caption` representation holds the shot captions (§8.11) of one video. It is
+model-derived. Its `meta_json` records:
+
+* `source`: `captions`.
+* `provider`, `base_url`, `model`: the vision identity (§8.1.10), with the
+  normalized `base_url` (empty for a hosted default).
+* `prompt_sha256`: the SHA-256 of `media.captions.prompt`, in lowercase hex.
+* `image_height`, `max_images`, `max_keyframe_gap_s`: the values of the caption
+  identity (§8.11.5).
+* `content_hash`: the document content that the captions describe (§8.11.4).
+* `shots`: the number of current shots; `captioned`: the number of chunks.
+
+The `entities` and attributes of a caption live on its chunk's `time` span
+`extra_json` (df-005), with `derivation` `generated`.
 
 **Summary meta_json requirements (hierarchical retrieval, §9.7)**
 
@@ -985,6 +1002,25 @@ detection has no rows and behaves as before. Neither table is searched.
 
 `(doc_id, shot_index)` is unique. A new detection replaces all rows of the
 document in one transaction, so a reader never sees shots from two detections.
+
+### 5.8 `media_shot_captions` (additive, §8.11)
+
+One additive table holds the stored answers of shot captions (§8.11.5). An
+index without captions has no rows and behaves as before. The table is not
+searched: the `caption` representation and its chunks are.
+
+**`media_shot_captions`**, one row for each captioned shot:
+
+* `doc_id` (FK)
+* `start_ms`, `end_ms`: the shot's time range
+* `content_hash`: the document content of the frames
+* `identity_hash`: the hash of the caption identity (§8.11.5)
+* `answer`: the vision answer as the provider returned it, or empty (an empty
+  answer, or an answer withheld by the secret screen, §8.11.4)
+* `created_unix`
+
+`(doc_id, start_ms, end_ms, content_hash, identity_hash)` is unique. A failed
+shot has no row (§8.11.6).
 
 ---
 
@@ -3042,8 +3078,8 @@ worker reads the document text and rune spans from the shared store (8.7.4).
 
 New in 0.104.0. The `vision` capability is a chat completion whose input holds
 one or more **images** next to the text prompt. It serves the per-shot steps
-that describe or read keyframes (§8.10.5). In this version no step uses it: it
-is defined first so that those steps can bind to it.
+that describe or read keyframes (§8.10.5). Shot captions (§8.11, new in
+0.105.0) are the first step that uses it.
 
 **Binding: an explicit choice only.** `vision` is **off** until
 `model.vision.provider` names a profile. It is **never auto-selected**, also
@@ -4154,6 +4190,11 @@ stable across re-indexing.
   sidecar trust class: no derivation identity, and no provider, model or prompt
   change invalidates them. Only a new import of the same source for the document
   replaces them, and a duration change rebuilds their spans (§7.11.3).
+* **`caption` representations are model-derived** (§8.11). Their derivation
+  identity is the caption identity of §8.11.5. It is known from the
+  configuration, but a caption is stored for each shot, so §8.11.5 gives
+  their re-derivation rule: a changed identity requests every shot again, and
+  the representation changes only when every shot has an answer.
 * **`recognition` representations are model-derived** (§8.9). Their derivation
   identity is `{recognize, provider, recognizer.name, recognizer.version}`. The
   backend declares the name and version only in a response, so the comparison at
@@ -5494,7 +5535,7 @@ New in 0.103.0. Design rationale and measurements:
 A **shot** is a continuous run of frames from one camera take, bounded by
 cuts. When shot detection is on, dir2mcp finds the shots of each video and
 derives **keyframes** from them: the frames that later per-shot steps (for
-example a caption or the on-screen text of a shot) read.
+example a caption of a shot, §8.11, or the on-screen text of a shot) read.
 
 Shots are **structure, not text**. A shot produces no chunk, no hit and no
 citation of its own, and no search or `ask` result changes when detection is
@@ -5684,6 +5725,244 @@ that does not concern it.
 
 When the daemon stops (its own context ends), the failure says nothing about
 the document, and the run's abort handling applies.
+
+### 8.11 Shot captions (optional)
+
+New in 0.105.0. A **shot caption** is a text that a vision model (§8.1.10)
+writes about one shot (§8.10) from the keyframes of that shot. Captions make
+the picture of a video searchable: a question about what a video shows, not
+about what it says, finds the shot and cites its time range.
+
+Captions are the first step that uses `vision`. They are off by default. They
+send keyframe images to the vision provider, so a deployment that must not
+send pixels out binds `vision` to a local endpoint (§8.1.10) or leaves
+captions off.
+
+#### 8.11.1 Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `media.captions.enabled` | `false` | Caption the shots of each video. |
+| `media.captions.prompt` | the default prompt (§8.11.3) | The text that goes with the images of each request. |
+| `media.captions.image_height` | `720` | The height in pixels of each keyframe image that the daemon sends (§8.11.3). |
+| `media.captions.max_images` | `4` | The largest number of keyframe images in the request for one shot, `1` to `8` (§8.11.3). |
+
+These configurations are `CONFIG_INVALID` at startup:
+
+* `media.captions.enabled: true` with `media.shots.detector: off`. Captions
+  need shots;
+* `media.captions.enabled: true` with no `model.vision.provider`. A step that
+  sends images never chooses a provider by itself (§8.1.10);
+* a `media.captions.prompt` that is set but empty or holds only whitespace. An
+  unset prompt is the default prompt;
+* a `media.captions.image_height` less than `64`;
+* a `media.captions.max_images` less than `1` or more than `8`.
+
+A vision binding that is valid but off, because its profile has no credential
+(§8.1.10), is not a configuration error. The daemon logs one warning at
+startup and captions no shots for the whole run. This is not a per-document
+failure (§8.11.6).
+
+#### 8.11.2 Scope and order
+
+Captions run on documents of `doc_type` `video` that have a current shot set
+(§8.10.6). They run after shot detection, in the same scan, so a video whose
+shots were just detected is captioned in that scan.
+
+**Captioning is its own step**, as shot detection is (§8.10.6). It does not
+depend on the done marker of the document (§7.6), it never causes the other
+representations of a document to be derived again, and a caption failure
+never holds back the done marker.
+
+A video without a current shot set has no captions to make. When the last
+shot detection of a video failed and an earlier shot set stays (§8.10.7), the
+earlier shots are current for captions.
+
+#### 8.11.3 The request for one shot
+
+**Images.** For a shot with `k` keyframes (§8.10.5) and `M =
+media.captions.max_images`:
+
+* when `k <= M`, the request holds every keyframe, in time order;
+* when `k > M`, the request holds `M` of them: for `j` from `0` to `M - 1`,
+  the keyframe with index `floor((j + 0.5) * k / M)`, in time order.
+
+The daemon decodes the frame at each keyframe time and scales it to a height
+of `media.captions.image_height` pixels with the aspect ratio kept. It never
+scales a frame up: a video with a smaller height is sent at its own height.
+Each image is sent as `image/jpeg`. The reference implementation encodes at
+JPEG quality 90.
+
+An image that is larger than the request bound of §8.1.10 after encoding is a
+failure of that shot (§8.11.6). The daemon MUST NOT send a request over the
+bound.
+
+**Prompt.** The request text is `media.captions.prompt`, unchanged. The daemon
+adds nothing to it: no file name, no path and no transcript text. The default
+prompt is:
+
+```text
+Describe one shot of a video. When there are several images, they are frames
+of the same shot: describe the shot as a whole. Describe only what is visible.
+Return only one JSON object with these keys:
+"caption": three to five English sentences: the setting, who and what is
+visible, what happens, the framing, and any on-screen text or graphics;
+"shot_type": one of "close-up", "medium", "wide", "no-person";
+"people_count": the number of people visible, as an integer;
+"on_screen_text": true when the frames show text or graphics, else false.
+```
+
+The default is domain-neutral, and it names no person. An operator who needs
+other fields (a named domain, another language, the names that the screen
+shows) changes the prompt. A changed prompt captions every shot again
+(§8.11.5). On a large corpus that is one vision request for each shot, so an
+operator SHOULD settle the prompt on a sample of the corpus first.
+
+**Answer.** The daemon reads the answer of the vision request (§8.1.10) with
+these rules. They are deterministic, so the same answer always gives the same
+chunk.
+
+1. Remove the surrounding whitespace. An empty answer is a valid answer: the
+   shot has no caption chunk, and the daemon does not ask again.
+2. Find the JSON object of the answer: the whole answer, or the text from its
+   first `{` to its last `}` (a model can put a code fence around the object).
+   When that text is a JSON object with a string member `caption`, the answer
+   is **structured**:
+   * the caption is the value of `caption`, with the surrounding whitespace
+     removed;
+   * a member `entities` whose value is an array of strings gives the span's
+     `entities` (§9.9): each value trimmed, empty values removed, the first of
+     each repeated value kept. The values are names, not ids of a dictionary,
+     and the representation has no entity dictionary;
+   * each other member whose value is a string, a number or a boolean gives
+     one span attribute (§9.10): the key unchanged, and the value as a string
+     (a string trimmed; a number as it is written in the answer, so `3` and
+     `3.0` stay different; `true` or `false`). An
+     attribute with an empty value is dropped;
+   * a member with another value (an array other than `entities`, an object
+     or `null`) gives nothing on the span. It stays in the stored answer
+     (§8.11.5);
+   * a key with the reserved `dir2mcp:` prefix (§9.10) is dropped.
+3. Otherwise the answer is **plain**: the caption is the whole answer, and the
+   span has no `entities` and no attributes. A prompt that asks for prose
+   gives plain captions.
+
+A structured answer with an empty `caption` gives no chunk, as an empty answer
+does.
+
+#### 8.11.4 Representation
+
+The captions of one video are one `caption` representation (§5.2). Each
+non-empty caption becomes one chunk with `index_kind` `text`. The chunk text is
+the caption. The chunk has exactly one `time` span, the time range of its shot
+`[start_ms, end_ms)`, with `derivation` `generated` (df-005): a caption
+describes the picture, it does not record it. The chunks are in shot order.
+
+The span carries the `entities` and the attributes of a structured answer
+(§8.11.3), and no `event` and no `sources`.
+
+Caption chunks are ordinary text hits for search, `ask` and citations (§9.2,
+§9.3), and the time-window filter (§9.8) selects them by their span. The
+entity filter (§9.9) and the attribute filter (§9.10) select caption hits by
+their `entities` and attributes, as they select recognition hits. An `events`
+or `sources` filter (§9.9, §9.11) never selects a caption hit.
+
+**When the daemon writes it.** The daemon writes the `caption` representation
+of a video only when every current shot of the video has a stored answer
+(§8.11.5) under the current caption identity, empty or not. Until then the
+earlier `caption` representation, if any, stays active (but see the media
+change rule below). Thus a change of prompt or model replaces the captions of
+a video in one step, never a mix of two identities.
+
+When no stored answer of the video gives a chunk, the daemon writes no
+representation. It retires an earlier `caption` representation of the video,
+because the current identity found nothing to describe.
+
+**Media change.** The `caption` representation records the `content_hash`
+(§5.1) of the content that it describes. When the document's current
+`content_hash` differs, the daemon MUST retire the representation at the start
+of the step, with its chunks and the summaries derived from it (§8.6.7),
+before the new captions are complete. Its captions describe content that is
+gone.
+
+**`rep_hash`.** The `rep_hash` covers the time range, the text, the
+`entities` and the attributes of each chunk, in shot order, with an encoding
+that keeps field boundaries (the rules of §8.9.4).
+
+**Secrets.** Captions are derived text. The daemon screens each answer in full
+before it stores it (§7.2). An answer that matches a secret pattern is not
+stored as text: the daemon stores an empty answer, so that the shot is not
+requested again, and logs a warning that names the document and the shot and
+not the match.
+
+#### 8.11.5 Caption identity, storage and re-derivation
+
+The **caption identity** is:
+
+* the vision identity (§8.1.10): the vision provider, the normalized
+  `base_url` and the vision model;
+* the SHA-256 of `media.captions.prompt`;
+* `media.captions.image_height` and `media.captions.max_images`;
+* `media.shots.max_keyframe_gap_s`, because it decides the keyframes
+  (§8.10.5).
+
+All of these are known from the configuration, so the daemon compares the
+configured caption identity with the stored one when it plans the step, unlike
+recognition (§8.9.7).
+
+The daemon stores the **answer** of each shot, as the vision provider returned
+it, in `media_shot_captions` (§5.8). The key is the document, the shot's
+`start_ms` and `end_ms`, the `content_hash` and a hash of the caption identity.
+The representation is built from the stored answers with the rules of
+§8.11.3. Thus a later change to those rules rebuilds the representations from
+the stored answers, with no new vision request.
+
+While captions are on, the daemon requests a caption for each current shot of a
+video that has no stored answer under that key. Thus:
+
+* a new or re-detected video is captioned for each shot that has no caption;
+* a changed caption identity captions every shot again;
+* a shot that failed (§8.11.6) is requested again on the next scan, and the
+  shots that succeeded are not;
+* a re-detection that keeps a shot's time range keeps its caption;
+* a forced reindex (§7.6) does not request stored answers again. It rebuilds
+  the representation from them. To caption again with an unchanged identity,
+  an operator deletes the stored answers (the reference implementation
+  offers no command for this in this version).
+
+Stored answers for a time range that is no longer a shot, or for an earlier
+identity or content, are unused. The daemon MAY delete them. A tombstoned
+document's stored answers are deleted with it.
+
+When `media.captions.enabled` is `false`, the step does not run. The stored
+answers and the active `caption` representations stay, and the
+representations stay searchable.
+
+#### 8.11.6 Failures
+
+A **caption failure** is a failure of one shot: the frame decode fails, an
+image is over the bound of §8.1.10, or the vision request fails (a provider
+error, df-008 §14.5). Captions are one view of the document among several, so a
+failure MUST NOT set `status="error"` on the document and MUST NOT retire a
+representation. The daemon:
+
+* logs a warning that names the document, the shot and the cause;
+* counts the failure in the run's error total;
+* records `CAPTIONS_FAILED` on the run manifest record when a batch run is
+  active (§8.6.11);
+* continues with the other shots of the video;
+* stores nothing for the shot, so the next scan requests it again
+  (§8.11.5).
+
+**A failure that every request repeats.** An authentication error, or a
+response status of `400`, `401`, `403` or `404` from the vision provider, will
+probably fail every later request too: a wrong key, or a model that does not
+read images. The daemon SHOULD then stop the caption step for the rest of the
+run and log the cause once, and not send one failing request for each shot of
+the corpus.
+
+When the daemon stops (its own context ends), the failure says nothing about
+the shot, and the run's abort handling applies.
 
 ---
 
@@ -6551,8 +6830,8 @@ and existing callers that never send them observe no change.
 
 `dir2mcp_search` (§15.2) and `dir2mcp_ask` (§15.3) MAY accept **optional**
 `entities` and `events`, each an array of strings, restricting hits to those
-derived from a recognition annotation (design 0004) or an `editorial`
-annotation (§7.11) that matches. Absent or
+derived from a recognition annotation (design 0004), an `editorial`
+annotation (§7.11) or a shot caption (§8.11) that matches. Absent or
 empty means no filtering on that field, so existing callers observe no change.
 
 Promoted from design 0004 §7, where it shipped as a proposed delta "at
@@ -6579,7 +6858,8 @@ recognition capability landed; this declares what was already on the wire.
   other filter, **AND**. So `entities=[team:x]` with `events=[at_bat]` is a
   role-exact selection that entity ids alone cannot express.
 * **Eligibility.** Only hits derived from a recognition annotation or an
-  `editorial` annotation carry entities and an event. A hit from any other
+  `editorial` annotation carry entities and an event, and a shot caption hit
+  can carry entities (§8.11.3) but never an event. A hit from any other
   representation does **not** match a non-empty filter, mirroring how the media time-window filter (§9.8)
   admits only time-spanned hits.
 * **Unknown values are empty, not errors.** An id or event value that exists
@@ -6621,7 +6901,7 @@ ingestion and be recoverable per annotation, exactly as the annotation's
 entities and `event` must; persisting the annotation text alone is not
 conforming, because it makes this filter unimplementable and silently discards
 data the backend computed. "Recoverable" has a defined wire surface: when the
-annotation carries attributes, a recognition-derived or `editorial` hit's
+annotation carries attributes, a recognition-derived, `editorial` or caption hit's
 `span` MUST include that `attributes` map (§15.1.1 shared `Span`), mirroring how `entities` and
 `event` surface there; the property is omitted only when the annotation has no
 attributes. A MAY here would let a server accept the filter and hide the very
@@ -6644,8 +6924,9 @@ acceptable values:
   listed value. **Across keys, and against every other filter: AND.**
 * **Values match literally**, case-sensitively, as strings. An annotation that
   lacks a requested KEY does not match.
-* **Eligibility.** Only hits derived from a recognition annotation or an
-  `editorial` annotation (§7.11.4) carry attributes; a hit from any other
+* **Eligibility.** Only hits derived from a recognition annotation, an
+  `editorial` annotation (§7.11.4) or a shot caption (§8.11.3) carry
+  attributes; a hit from any other
   representation never matches a non-empty filter (mirrors §9.8, §9.9).
 * **Unknown values are not errors, and they do not poison the OR.** A value
   that exists nowhere in the corpus simply matches nothing; a matching sibling
@@ -6676,7 +6957,7 @@ recognition annotations in the same way.
 * **Within the field: OR.** A hit matches when its `sources` contains ANY
   requested value. **Against every other filter: AND.**
 * **Eligibility.** Only annotation-derived hits (recognition or `editorial`)
-  carry `sources`; any other hit never matches a non-empty filter (mirrors
+  carry `sources`, and a shot caption hit never does; any other hit never matches a non-empty filter (mirrors
   §9.9, §9.10).
 * **Unknown values are empty, not errors** (mirrors §9.9).
 * **Pipeline placement.** Candidate-selection, before dedup, rerank and
@@ -7011,6 +7292,10 @@ Example tool execution error:
   error: shots are not searchable, so the document keeps its status and its
   representations. It is recorded on the run manifest record, and the next
   scan retries shot detection alone.
+* `CAPTIONS_FAILED`: the caption of a shot failed (§8.11.6). It is never the
+  document error: the document keeps its status and its representations. It
+  is recorded on the run manifest record, and the next scan requests the
+  failed shots again.
 * `FILE_TOO_LARGE`
 * `BINARY_SKIPPED`
 
@@ -8505,6 +8790,11 @@ media:
     timeout: 10m              # serve only: flat floor of the bound on one call
     timeout_per_media_second: 1.0  # serve only: seconds of bound per second of media
     max_keyframe_gap_s: 60    # longest time between two keyframes of one shot
+  captions:                   # shot captions (§8.11). Off by default. Needs shots and model.vision.
+    enabled: false
+    # prompt: "..."           # unset = the default prompt of §8.11.3; set but empty is CONFIG_INVALID
+    image_height: 720         # keyframe height sent; never scaled up
+    max_images: 4             # keyframes in one request, 1..8
 
 rerank:
   # Reranking auto-activates when a provider credential is present
