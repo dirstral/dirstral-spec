@@ -6168,7 +6168,9 @@ recognition backend (§8.9).
 
 The daemon MUST bound the response size that it reads (the reference
 implementation reads at most 16 MiB). A response over the bound is a failure
-(§8.12.8).
+(§8.12.8). At one frame every 2 seconds, an hour of dense on-screen text is a
+few MiB, so the reference bound covers several hours; an operator with longer
+recordings, or a much shorter `interval_s`, raises the bound or the interval.
 
 **Untrusted input.** The daemon treats the response as untrusted input. It
 applies these rules itself and does not rely on the backend's conformance to
@@ -6242,9 +6244,7 @@ keeps:
 * its **text**: the normalized text;
 * its **first box**: the box of its first line in line order;
 * its **role**: the first role of its lines in line order, or no role when no
-  line has one;
-* its **frame count**: the number of frames of the shot that hold at least one
-  of its lines. The frame count does not change the chunk in this version.
+  line has one.
 
 The persistent texts form groups in the same way, over all the frames of the
 video.
