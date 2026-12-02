@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.105.0`
+**Current spec version:** `0.106.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -61,6 +61,64 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Error `data` envelope (`{"code": ..., "retryable": ...}`) was not documented
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
+
+## 0.106.0: shot on-screen text
+
+One new optional step, one new `rep_type`, one additive table, one new error
+code, eight config keys and one new wire schema (`MINOR` per the pre-1.0
+policy). It is off by default: an index without it has no rows and no change in
+any result.
+
+- §8.12 (new) **Shot on-screen text.** An OCR backend reads the text that the
+  screen shows (names, captions, tickers, scores, logos) at sampled times of
+  each shot (§8.10), and the text of each shot becomes a searchable chunk with
+  the shot's time range.
+  - §8.12.1: `media.onscreen_text.{engine, base_url, interval_s,
+    image_height, min_score, persistent_share, timeout,
+    timeout_per_media_second}`. `engine` is `off` (default) or `serve`;
+    `serve` needs shots, else `CONFIG_INVALID`.
+  - §8.12.2: on-screen text is its own step, at the end of a scan after
+    shots and captions. It never re-derives other representations and never
+    holds back the done marker.
+  - §8.12.3: the sample times use the keyframe formula of §8.10.5 with
+    `interval_s` as the gap (default `2.0` s).
+  - §8.12.4: one request for each video, `POST {base_url}/ocr` with the path,
+    the sample times and `image_height`; the response holds lines with a
+    normalized box, a score and an optional backend-declared `role`
+    (`spec/onscreen_text/response.schema.json`). The daemon bounds the
+    response and drops unknown times, short or low-score lines and invalid
+    boxes itself.
+  - §8.12.5: a text at the same place (IoU > 0.5) in at least
+    `persistent_share` of all sampled frames of a video with 3 or more is
+    persistent (a logo, a watermark). The other lines of each shot are grouped
+    by normalized text in reading order.
+  - §8.12.6: one `onscreen_text` representation for each video, one chunk for
+    each shot with text and one chunk `[0, D)` for the persistent text. The
+    spans are observed (no `derivation`) and carry `role` only when every line
+    of the chunk has the same role. A media change retires it, also while the
+    engine is off. Secrets are screened line by line at build time.
+  - §8.12.7: the raw response of each video is stored with its content hash
+    and a request hash. A changed request (shots, `interval_s`,
+    `image_height`), a failure or a forced reindex requests again;
+    `min_score` and `persistent_share` rebuild from the stored response with
+    no request.
+  - §8.12.8: a failure never sets `status="error"`, never retires a
+    representation and never holds back the done marker.
+- §5.2 adds the `onscreen_text` `rep_type` and its `meta_json`. §5.9 (new)
+  adds the additive table `media_onscreen_text`. No `PRAGMA user_version`
+  bump.
+- §8.6.7: the derivation identity of `onscreen_text` (`engine.name` and
+  `engine.version` from the response).
+- §9.9, §9.10 and §9.11: on-screen text hits are eligible for the attribute
+  filter by `role` only, never for entities, events or sources. The `search`
+  and `ask` schema descriptions and the common `Span` say so.
+- §14.4 adds `ONSCREEN_TEXT_FAILED`. §16.2 adds the `media.onscreen_text`
+  block.
+- Mirrors: bs-011 0.26.0, df-003 0.13.0, df-005 0.6.0, df-008 0.9.0, errors
+  taxonomy. The new §8.12 has no numbered document yet (MIGRATION.md: To do).
+- Motivation: archive enrichment. The prototype measured PaddleOCR on a GPU at
+  about 0.085 s for each frame, about 153 s for each video-hour at one frame
+  every 2 s.
 
 ## 0.105.0: shot captions
 

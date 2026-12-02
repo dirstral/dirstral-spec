@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.105.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.106.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -624,7 +624,7 @@ The exact SQL types may vary; semantics must match.
 
 * `rep_id` (PK)
 * `doc_id` (FK)
-* `rep_type` (`raw_text|extracted_markdown|transcript|annotation_text|annotation_json|summary|editorial|recognition|caption`)
+* `rep_type` (`raw_text|extracted_markdown|transcript|annotation_text|annotation_json|summary|editorial|recognition|caption|onscreen_text`)
 * `rep_hash` (stable; changes when rep changes)
 * `created_unix`
 * `meta_json` (must include provider/model for OCR/transcription/annotations when applicable)
@@ -729,6 +729,26 @@ model-derived. Its `meta_json` records:
 
 The `entities` and attributes of a caption live on its chunk's `time` span
 `extra_json` (df-005), with `derivation` `generated`.
+
+**On-screen text meta_json requirements (§8.12)**
+
+An `onscreen_text` representation holds the on-screen text (§8.12) of one
+video. An OCR backend read it from the frames: it is observed text, not
+generated text. Its `meta_json` records:
+
+* `source`: `onscreen_text`.
+* `provider`: `serve`.
+* `model`, `model_version`: the backend's `engine.name` and `engine.version`
+  from the stored response (§8.12.4).
+* `interval_s`, `image_height`, `min_score`, `persistent_share`: the values
+  that built the representation (§8.12.7).
+* `content_hash`: the document content that the text describes (§8.12.6).
+* `shots`: the number of current shots; `frames`: the number of sample times
+  (§8.12.3); `chunks`: the number of chunks, with the persistent chunk.
+
+The `role` of a chunk, when it has one, lives on its `time` span `extra_json`
+as an attribute (df-005). The span has no `derivation`, because absent means
+`observed`.
 
 **Summary meta_json requirements (hierarchical retrieval, §9.7)**
 
@@ -1021,6 +1041,29 @@ searched: the `caption` representation and its chunks are.
 
 `(doc_id, start_ms, end_ms, content_hash, identity_hash)` is unique. A failed
 shot has no row (§8.11.6).
+
+### 5.9 `media_onscreen_text` (additive, §8.12)
+
+One additive table holds the stored responses of the on-screen text backend
+(§8.12.7). An index without on-screen text has no rows and behaves as before.
+The table is not searched: the `onscreen_text` representation and its chunks
+are.
+
+**`media_onscreen_text`**, one row for each video that the daemon requested:
+
+* `doc_id` (PK, FK)
+* `content_hash`: the document content that the backend read
+* `request_hash`: the hash of the request inputs (§8.12.7)
+* `engine_json`: the backend's identity `{name, version}` from the response
+* `response`: the response body as the backend returned it
+* `created_unix`
+* `failed_unix`: OPTIONAL. Set when the last request failed (§8.12.8) and
+  cleared by the next successful one.
+
+A successful request replaces the row of the document in one transaction. A
+failure keeps the stored response and its hashes. A row can exist with a
+failure and no response: `response`, `engine_json`, `content_hash` and
+`request_hash` are then empty, and the row holds no stored response.
 
 ---
 
@@ -4195,6 +4238,13 @@ stable across re-indexing.
   configuration, but a caption is stored for each shot, so §8.11.5 gives
   their re-derivation rule: a changed identity requests every shot again, and
   the representation changes only when every shot has an answer.
+* **`onscreen_text` representations are model-derived** (§8.12): an OCR model
+  reads them. Their derivation identity is `{onscreen_text, serve,
+  engine.name, engine.version}`. The backend declares the name and version
+  only in a response, so the comparison at load time does not apply to them.
+  §8.12.7 gives their re-derivation rule. Their spans are still observed
+  (df-005): the model reads text that the frames show, it does not describe
+  the picture.
 * **`recognition` representations are model-derived** (§8.9). Their derivation
   identity is `{recognize, provider, recognizer.name, recognizer.version}`. The
   backend declares the name and version only in a response, so the comparison at
@@ -5535,7 +5585,8 @@ New in 0.103.0. Design rationale and measurements:
 A **shot** is a continuous run of frames from one camera take, bounded by
 cuts. When shot detection is on, dir2mcp finds the shots of each video and
 derives **keyframes** from them: the frames that later per-shot steps (for
-example a caption of a shot, §8.11, or the on-screen text of a shot) read.
+example a caption of a shot, §8.11) read. The on-screen text of a shot
+(§8.12) samples its own frames with the same formula.
 
 Shots are **structure, not text**. A shot produces no chunk, no hit and no
 citation of its own, and no search or `ask` result changes when detection is
@@ -5990,6 +6041,354 @@ step.
 
 When the daemon stops (its own context ends), the failure says nothing about
 the shot, and the run's abort handling applies.
+
+### 8.12 Shot on-screen text (optional)
+
+New in 0.106.0. **On-screen text** is the text that the picture of a video
+shows: names, captions, tickers, scores and logos. When this step is on, an
+OCR backend reads the text of frames that dir2mcp samples from each shot
+(§8.10). The text of each shot becomes one searchable chunk with the shot's
+time range. Thus a question about a name or a number that the screen shows,
+and that nobody says, finds the shot and cites its time range.
+
+The step is off by default. It is domain-neutral: dir2mcp sends frame times
+and indexes the text that the backend returns. It learns no domain from that
+text or from the `role` values of a backend (§8.12.4).
+
+#### 8.12.1 Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `media.onscreen_text.engine` | `off` | `off` or `serve` (§8.12.4). |
+| `media.onscreen_text.base_url` | none | `serve` only, REQUIRED. The backend's `http` or `https` root. |
+| `media.onscreen_text.interval_s` | `2.0` | The longest time, in seconds, between two sampled frames of one shot (§8.12.3). |
+| `media.onscreen_text.image_height` | `720` | The height in pixels at which the backend decodes each frame (§8.12.4). |
+| `media.onscreen_text.min_score` | `0.6` | A line with a lower score is dropped (§8.12.4). |
+| `media.onscreen_text.persistent_share` | `0.5` | The share of the sampled frames of a video that makes a text persistent (§8.12.5). |
+| `media.onscreen_text.timeout` | `10m` | The flat floor of the bound on one call (§8.12.4). |
+| `media.onscreen_text.timeout_per_media_second` | `1.0` | Wall-clock seconds that one second of media adds to the bound. |
+
+On-screen text is **not** a cell of the §8.1.2 capability matrix. It has no
+provider profile and no credential, and it is on only when
+`media.onscreen_text.engine` is `serve`. This version defines no other engine.
+
+These configurations are `CONFIG_INVALID` at startup:
+
+* a `media.onscreen_text.engine` value other than `off` or `serve`;
+* `serve` with `media.shots.detector: off`. On-screen text needs shots;
+* `serve` with a `media.onscreen_text.base_url` that is not an absolute `http`
+  or `https` URL with a host, or one that holds user information. The error
+  MUST NOT repeat the URL;
+* a `media.onscreen_text.interval_s` less than `0.5`;
+* a `media.onscreen_text.image_height` less than `64`;
+* a `media.onscreen_text.min_score` outside `[0, 1]`;
+* a `media.onscreen_text.persistent_share` outside `(0, 1]`;
+* an `interval_s`, `min_score` or `persistent_share` that is not a finite
+  number;
+* a negative `media.onscreen_text.timeout` or
+  `media.onscreen_text.timeout_per_media_second`.
+
+#### 8.12.2 Scope and order
+
+On-screen text runs on documents of `doc_type` `video` that have a current
+shot set. The rule of §8.11.2 decides when a shot set is current: an earlier
+shot set that a failed detection left is current only when its `content_hash`
+equals the document's current `content_hash`. A video without a current shot
+set has no frames to sample.
+
+The step runs at the end of a scan, after shot detection (§8.10) and after
+captions (§8.11). Thus a video whose shots were just detected is read in the
+same scan.
+
+**On-screen text is its own step**, as shot detection (§8.10.6) and captioning
+(§8.11.2) are. It does not depend on the done marker of the document (§7.6),
+it never causes the other representations of a document to be derived again,
+and a failure of it never holds back the done marker.
+
+#### 8.12.3 Sample times
+
+The daemon samples frames from each shot with the formula of the keyframes
+(§8.10.5), with `G = round(media.onscreen_text.interval_s * 1000)`
+milliseconds. For a shot `[s, e)` of length `L = e - s`:
+
+* the shot has `k = ceil(L / G)` sampled frames (at least `1`);
+* frame `i` (from `0`) is at `min(s + round((i + 0.5) * L / k), e - 1)`
+  milliseconds.
+
+The **sample times** of a video are the times of all its shots, as integers in
+milliseconds, sorted in increasing order. The shots do not overlap, so no time
+repeats. With the default `interval_s` of `2.0`, one hour of video has about
+1800 sample times.
+
+`interval_s` and `media.shots.max_keyframe_gap_s` are independent. On-screen
+text does not read the keyframes.
+
+#### 8.12.4 The request and the response
+
+**Request.** The daemon sends **one request for each video**: `POST
+{base_url}/ocr` with `Content-Type: application/json` and this body:
+
+```json
+{"path": "<absolute media path>", "times_ms": [1000, 3000, 5000], "image_height": 720}
+```
+
+`times_ms` holds the sample times (§8.12.3). `image_height` is
+`media.onscreen_text.image_height`. The backend decodes the frame at each time
+and scales it to that height with the aspect ratio kept. It never scales a
+frame up: a video with a smaller height is read at its own height. The path
+rules, the local copy for a corpus source that is not a local filesystem, and
+the rule that the daemon MUST NOT copy a response body into an error or a log
+are the same as for recognition (§8.9.3).
+
+**Bound.** The bound on one call is
+`max(media.onscreen_text.timeout, media_duration_s * media.onscreen_text.timeout_per_media_second)`,
+with the same rules as §8.10.3 (a zero floor means `10m`; an unknown duration
+leaves the floor alone; the HTTP client adds no shorter limit).
+
+**Response.** A conforming backend answers `200` with a JSON body that
+validates against
+[`spec/onscreen_text/response.schema.json`](../spec/onscreen_text/response.schema.json):
+
+* `engine`: `{name, version}`, the backend's identity (§8.12.7).
+* `frames`: an array of `{t_ms, lines}`. `t_ms` is one of the requested times.
+  `lines` is an array of `{text, box, score, role?}`:
+  * `text`: the text of one line, as the backend read it;
+  * `box`: `[x1, y1, x2, y2]`, the box of the line as fractions of the frame
+    width and height, from `0` to `1`, with `x1 < x2` and `y1 < y2`. `(0, 0)`
+    is the top left corner of the frame;
+  * `score`: the confidence of the backend in the line, from `0` to `1`;
+  * `role`: OPTIONAL. A label that the backend gives the line. A broadcast
+    backend MAY say `ticker`, `lower_third` or `logo`, for example. The value
+    is backend-declared and opaque. This spec defines no vocabulary, and
+    dir2mcp learns no domain from it.
+
+The reference backend is `dirstral-annotator serve --ocr`. It MAY share its
+process and `base_url` with the served shot detector (§8.10.3) and the
+recognition backend (§8.9).
+
+The daemon MUST bound the response size that it reads (the reference
+implementation reads at most 16 MiB). A response over the bound is a failure
+(§8.12.8).
+
+**Untrusted input.** The daemon treats the response as untrusted input. It
+applies these rules itself and does not rely on the backend's conformance to
+the schema:
+
+* A body that is not a JSON object with an `engine` that has a non-empty
+  string `name` and a non-empty string `version`, and with a `frames` array,
+  is a body that does not decode (§8.12.8).
+* The daemon drops a frame whose `t_ms` is not an integer that the request
+  holds, or whose `lines` is not an array. When two frames have the same
+  `t_ms`, the first one in the response applies and the other is dropped.
+* It **normalizes** the text of each line: it removes the surrounding white
+  space and replaces each run of white space inside the text with one space.
+  It keeps the case.
+* It drops a line when one of these is true:
+  * the normalized text is shorter than 2 characters (Unicode code points).
+    An empty text is one case of this;
+  * the score is not a number, is outside `[0, 1]`, or is less than
+    `media.onscreen_text.min_score`;
+  * the box is not an array of four finite numbers, a number is outside
+    `[0, 1]`, `x1 >= x2`, or `y1 >= y2`.
+* It trims `role`. A `role` that is absent, empty after trimming or not a
+  string is no role.
+* It ignores a member that it does not know.
+
+A sample time that has no frame after these rules is a sampled frame with no
+lines. The other frames and lines continue.
+
+These are **parse rules**. The daemon applies them each time that it builds
+the representation from a stored response (§8.12.7), not only when the
+response arrives.
+
+#### 8.12.5 From lines to shot text
+
+**Persistent text.** Some text stays at the same place on the screen for most
+of a video: a channel logo, a watermark or a fixed channel name. It repeats in
+every shot and tells nothing about a shot. The daemon finds it over the whole
+video before it groups the lines of each shot. Let `N` be the number of sample
+times of the video (§8.12.3).
+
+* The **IoU** of two boxes `a` and `b` is the area of their intersection
+  divided by the area of their union:
+  * `w = max(0, min(a.x2, b.x2) - max(a.x1, b.x1))` and
+    `h = max(0, min(a.y2, b.y2) - max(a.y1, b.y1))`;
+  * `I = w * h`, and `area(a) = (a.x2 - a.x1) * (a.y2 - a.y1)`;
+  * `IoU(a, b) = I / (area(a) + area(b) - I)`. A kept box has a positive
+    area, so the divisor is never zero.
+* For a normalized text `T`, each kept line of `T` in any frame of the video
+  is a **candidate**. The **support** of a candidate with the box `b` is the
+  number of frames that hold at least one line of `T` whose box has an IoU
+  with `b` greater than `0.5`. The candidate's own frame counts, because the
+  IoU of a box with itself is `1`.
+* The **count** of `T` is the largest support of its candidates.
+* `T` is **persistent** when `N` is at least `3` and the count of `T` is at
+  least `media.onscreen_text.persistent_share * N`. The comparison uses the
+  exact product, with no rounding.
+
+Every line of a persistent text is left out of the groups of every shot. The
+persistent texts get one chunk of their own for the whole video (§8.12.6).
+
+A text that changes, such as a running clock, is a different text after each
+change, so this rule does not find it.
+
+**Groups.** For each shot `[start_ms, end_ms)`, the daemon takes the kept
+lines of the frames whose `t_ms` is in the shot, without the persistent texts.
+It groups them by normalized text: two lines are in the same group when their
+normalized texts are equal, so case counts. The **line order** is the order of
+`t_ms`, and in one frame the order of `lines` in the response. Each group
+keeps:
+
+* its **text**: the normalized text;
+* its **first box**: the box of its first line in line order;
+* its **role**: the first role of its lines in line order, or no role when no
+  line has one;
+* its **frame count**: the number of frames of the shot that hold at least one
+  of its lines. The frame count does not change the chunk in this version.
+
+The persistent texts form groups in the same way, over all the frames of the
+video.
+
+**Order.** The groups of a shot are in reading order of their first box: by
+`y1` from top to bottom, then by `x1` from left to right, then by text in
+code point order. The groups of the persistent texts use the same order.
+
+#### 8.12.6 Representation
+
+The on-screen text of one video is one `onscreen_text` representation (§5.2).
+Its chunks have `index_kind` `text`:
+
+* one chunk for each shot that has at least one group. The chunk text is the
+  texts of the shot's groups in order, joined with `\n`: one line for each
+  group. The chunk has exactly one `time` span, the time range of its shot
+  `[start_ms, end_ms)`;
+* when the video has persistent text, one more chunk. Its text is the
+  persistent texts in order, joined with `\n`. It has exactly one `time` span
+  `[0, D)`, where `D` is the end of the last shot (the media duration of
+  §8.10.4).
+
+The shot chunks are in shot order, and the persistent chunk is last.
+
+**Derivation.** The span has no `derivation`. On-screen text is observed: the
+backend reads text that the frames show, it does not describe the picture.
+Absent means `observed` (df-005).
+
+**Role.** The span of a chunk carries the attribute `role` (§9.10) only when
+every group of the chunk has a role and all these roles are equal. The value
+is that role. Otherwise the span has no attributes. The span has no
+`entities`, no `event` and no `sources`.
+
+**Search.** On-screen text chunks are ordinary text hits for search, `ask` and
+citations (§9.2, §9.3). The time-window filter (§9.8) selects them by their
+span. The attribute filter (§9.10) selects them by `role` when the span
+carries it. The entity, event and source filters (§9.9, §9.11) never select
+them. The key `role` is not reserved for on-screen text: an `editorial`
+annotation can carry it too (§7.11.4). A client that must isolate on-screen
+text also checks `rep_type: onscreen_text` (§9.2).
+
+**`rep_hash`.** The `rep_hash` covers the time range, the text and the
+attributes of each chunk, in chunk order, with an encoding that keeps field
+boundaries (the rules of §8.9.4).
+
+**No text.** When no chunk remains (the frames show no text, or every line is
+dropped), the daemon writes no representation. It retires an earlier
+`onscreen_text` representation of the video, with its chunks and the
+summaries derived from it (§8.6.7), because the current response and parse
+rules leave no text.
+
+**Media change.** The representation records the `content_hash` (§5.1) of the
+content that it describes. When the document's current `content_hash`
+differs, the daemon MUST retire the representation, with its chunks and the
+summaries derived from it (§8.6.7), when it processes the changed content:
+before a new response arrives, and also while the engine is `off`
+(§8.12.7). Its text describes content that is gone.
+
+**Secrets.** Each line text is derived from the media. The daemon screens each
+normalized text before it persists the representation (§7.2). A text that
+matches a secret pattern is dropped from every group, and the rest of the
+video stays. The daemon logs a warning that names the document and the time of
+the first frame that shows the text, and not the match. Then the daemon
+screens the text of each chunk in full. A chunk that still matches (a match
+that crosses two lines) is dropped, with the same warning for the chunk's time
+range.
+
+The daemon screens when it builds the representation, against the patterns in
+force, and not when the response arrives: a stored response can be older than
+a broader pattern set. A change of the effective pattern set (§7.2) rebuilds
+each `onscreen_text` representation from its stored response.
+
+#### 8.12.7 Storage and re-derivation
+
+**Stored response.** The daemon stores the response of each video, as the
+backend returned it, in `media_onscreen_text` (§5.9). The row records the
+`content_hash` of the content that the backend read, the request hash, and the
+engine identity. The **request hash** is the SHA-256, in lowercase hex, of the
+UTF-8 text `{"image_height":H,"times_ms":[t0,t1,...]}`, with no white space
+and with the integers in decimal. It changes when the shots change, when
+`interval_s` changes and when `image_height` changes.
+
+The daemon builds the representation from the stored response with the rules
+of §8.12.4 to §8.12.6. `min_score` and `persistent_share` are parse rules:
+a change to one of them rebuilds the representations from the stored
+responses, with no new request. The representation records both values in its
+`meta_json` (§5.2), so the daemon finds a changed value when it plans the
+step.
+
+**When the daemon requests a video.** While the engine is `serve`, the daemon
+requests a video that has a current shot set when one of these is true:
+
+* the video has no stored response;
+* the stored `content_hash` differs from the document's current
+  `content_hash`;
+* the stored request hash differs from the request hash of the current shots
+  and configuration, for example after a re-detection of the shots or a change
+  of `interval_s` or `image_height`;
+* the last request for the video failed (§8.12.8);
+* the scan is a forced reindex (§7.6).
+
+Otherwise the daemon does not request the video. When the stored response is
+current and the representation is absent or was built with other parse rules
+(another `min_score` or `persistent_share`, or another effective pattern
+set), the daemon rebuilds the representation from the stored response.
+
+**Engine identity.** A served engine declares its `name` and `version` only in
+a response. Thus a changed backend is used for the existing videos after a
+reindex, the same as §8.9.7.
+
+**Engine off.** When `media.onscreen_text.engine` is `off`, the step does not
+run. The stored responses and the active `onscreen_text` representations stay,
+and the representations stay searchable, with one exception: the media change
+rule of §8.12.6 still applies. The stored response of such a document stays,
+unused (it records the earlier content).
+
+A tombstoned document's row is deleted with it.
+
+#### 8.12.8 Failures
+
+An **on-screen text failure** is one of these: the local copy fails, the
+request fails in transport, the status is not `200`, the body does not decode
+(§8.12.4), the response is over the size bound, or the bound on the call
+expires.
+
+On-screen text is one view of the document among several, so a failure MUST
+NOT set `status="error"` on the document, MUST NOT retire a representation and
+MUST NOT hold back the done marker of the document. The daemon:
+
+* logs a warning that names the document and the cause;
+* counts the failure in the run's error total;
+* records `ONSCREEN_TEXT_FAILED` on the run manifest record when a batch run is
+  active (§8.6.11);
+* keeps the stored response and the `onscreen_text` representation from an
+  earlier run, if any;
+* records that the last request failed (`failed_unix`, §5.9), so the next scan
+  requests the video again (§8.12.7).
+
+The media change rule of §8.12.6 is not a consequence of a failure. It retires
+a representation of changed content also when the request for the new content
+fails.
+
+When the daemon stops (its own context ends), the failure says nothing about
+the document, and the run's abort handling applies.
 
 ---
 
@@ -6886,7 +7285,8 @@ recognition capability landed; this declares what was already on the wire.
   role-exact selection that entity ids alone cannot express.
 * **Eligibility.** Only hits derived from a recognition annotation or an
   `editorial` annotation carry entities and an event, and a shot caption hit
-  can carry entities (§8.11.3) but never an event. A hit from any other
+  can carry entities (§8.11.3) but never an event. An on-screen text hit
+  (§8.12.6) carries neither. A hit from any other
   representation does **not** match a non-empty filter, mirroring how the media time-window filter (§9.8)
   admits only time-spanned hits.
 * **Unknown values are empty, not errors.** An id or event value that exists
@@ -6928,7 +7328,8 @@ ingestion and be recoverable per annotation, exactly as the annotation's
 entities and `event` must; persisting the annotation text alone is not
 conforming, because it makes this filter unimplementable and silently discards
 data the backend computed. "Recoverable" has a defined wire surface: when the
-annotation carries attributes, a recognition-derived, `editorial` or caption hit's
+annotation carries attributes, a recognition-derived, `editorial`, caption or
+on-screen text hit's
 `span` MUST include that `attributes` map (§15.1.1 shared `Span`), mirroring how `entities` and
 `event` surface there; the property is omitted only when the annotation has no
 attributes. A MAY here would let a server accept the filter and hide the very
@@ -6953,7 +7354,8 @@ acceptable values:
   lacks a requested KEY does not match.
 * **Eligibility.** Only hits derived from a recognition annotation, an
   `editorial` annotation (§7.11.4) or a shot caption (§8.11.3) carry
-  attributes; a hit from any other
+  attributes, and an on-screen text hit carries at most the attribute `role`
+  (§8.12.6); a hit from any other
   representation never matches a non-empty filter (mirrors §9.8, §9.9).
 * **Unknown values are not errors, and they do not poison the OR.** A value
   that exists nowhere in the corpus simply matches nothing; a matching sibling
@@ -6984,7 +7386,8 @@ recognition annotations in the same way.
 * **Within the field: OR.** A hit matches when its `sources` contains ANY
   requested value. **Against every other filter: AND.**
 * **Eligibility.** Only annotation-derived hits (recognition or `editorial`)
-  carry `sources`, and a shot caption hit never does; any other hit never matches a non-empty filter (mirrors
+  carry `sources`, and a shot caption hit or an on-screen text hit (§8.12.6)
+  never does; any other hit never matches a non-empty filter (mirrors
   §9.9, §9.10).
 * **Unknown values are empty, not errors** (mirrors §9.9).
 * **Pipeline placement.** Candidate-selection, before dedup, rerank and
@@ -7323,6 +7726,10 @@ Example tool execution error:
   document error: the document keeps its status and its representations. It
   is recorded on the run manifest record, and the next scan requests the
   failed shots again.
+* `ONSCREEN_TEXT_FAILED`: the on-screen text request of a video failed
+  (§8.12.8). It is never the document error: the document keeps its status
+  and its representations. It is recorded on the run manifest record, and the
+  next scan requests the video again.
 * `FILE_TOO_LARGE`
 * `BINARY_SKIPPED`
 
@@ -8822,6 +9229,15 @@ media:
     # prompt: "..."           # unset = the default prompt of §8.11.3; set but empty is CONFIG_INVALID
     image_height: 720         # keyframe height sent; never scaled up
     max_images: 1             # keyframes in one request, 1..8; the model server must accept that many
+  onscreen_text:              # shot on-screen text (§8.12). Off by default. Needs shots.
+    engine: off               # off | serve
+    base_url: ""              # serve only, REQUIRED: the backend's http(s) root (POST /ocr)
+    interval_s: 2.0           # longest time between two sampled frames of one shot; at least 0.5
+    image_height: 720         # height the backend decodes at, at least 64; never scaled up
+    min_score: 0.6            # a line with a lower score is dropped; in [0, 1]
+    persistent_share: 0.5     # share of all sampled frames that makes a text persistent; in (0, 1]
+    timeout: 10m              # flat floor of the bound on one call
+    timeout_per_media_second: 1.0  # seconds of bound per second of media
 
 rerank:
   # Reranking auto-activates when a provider credential is present

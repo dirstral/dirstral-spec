@@ -1,7 +1,7 @@
 # df-008: Error taxonomy (canonical codes)
 
 - **ID:** df-008
-- **Version:** 0.8.0
+- **Version:** 0.9.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -107,6 +107,9 @@ Each tool error returns an object with:
 - `CAPTIONS_FAILED`: the caption of a shot failed (SPEC.md §8.11.6). Never the
   document error. Recorded on the run manifest record; the next scan requests
   the failed shots again.
+- `ONSCREEN_TEXT_FAILED`: the on-screen text request of a video failed
+  (SPEC.md §8.12.8). Never the document error. Recorded on the run manifest
+  record; the next scan requests the video again.
 - `FILE_TOO_LARGE`
 - `BINARY_SKIPPED`
 
@@ -146,6 +149,7 @@ every error.
 
 ## Changelog
 
+- **0.9.0**: spec 0.106.0: added `ONSCREEN_TEXT_FAILED` (ingestion/extraction), SPEC.md §8.12.8.
 - **0.8.0**: spec 0.105.0: added `CAPTIONS_FAILED` (ingestion/extraction), SPEC.md §8.11.6.
 - **0.7.0**: spec 0.103.0: added `SHOTS_FAILED` (ingestion/extraction), SPEC.md §8.10.7.
 - **0.6.0**: spec 0.102.0: added `RECOGNIZE_FAILED` (ingestion/extraction), which the reference implementation already writes (SPEC.md §8.9.6).
