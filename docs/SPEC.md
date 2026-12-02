@@ -5776,7 +5776,11 @@ never holds back the done marker.
 
 A video without a current shot set has no captions to make. When the last
 shot detection of a video failed and an earlier shot set stays (§8.10.7), the
-earlier shots are current for captions.
+earlier shots are current for captions only when the set's `content_hash`
+(§5.7) equals the document's current `content_hash`: the detection failed on
+unchanged media. When the content differs, the earlier shots describe content
+that is gone. The video then has no current shot set, and it is captioned
+after a detection on the new content succeeds.
 
 #### 8.11.3 The request for one shot
 
@@ -5880,10 +5884,10 @@ because the current identity found nothing to describe.
 
 **Media change.** The `caption` representation records the `content_hash`
 (§5.1) of the content that it describes. When the document's current
-`content_hash` differs, the daemon MUST retire the representation at the start
-of the step, with its chunks and the summaries derived from it (§8.6.7),
-before the new captions are complete. Its captions describe content that is
-gone.
+`content_hash` differs, the daemon MUST retire the representation, with its
+chunks and the summaries derived from it (§8.6.7), when it processes the
+changed content: before the new captions are complete, and also while
+captions are off (§8.11.5). Its captions describe content that is gone.
 
 **`rep_hash`.** The `rep_hash` covers the time range, the text, the
 `entities` and the attributes of each chunk, in shot order, with an encoding
@@ -5936,7 +5940,11 @@ document's stored answers are deleted with it.
 
 When `media.captions.enabled` is `false`, the step does not run. The stored
 answers and the active `caption` representations stay, and the
-representations stay searchable.
+representations stay searchable, with one exception: the media change rule of
+§8.11.4 still applies. A `caption` representation of a document whose content
+changed is retired, so that search never returns a caption of content that is
+gone. Its stored answers stay, unused (they are keyed by the earlier
+content).
 
 #### 8.11.6 Failures
 

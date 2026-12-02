@@ -90,14 +90,17 @@ default: an index without it has no rows and no change in any result.
     non-empty caption, `derivation: generated`. It is written only when every
     current shot has an answer under the current identity, so a prompt or
     model change replaces a video's captions in one step. A media change
-    retires it at once. The §9.9 entity and §9.10 attribute filters select
-    caption hits.
+    retires it, also while captions are off, and earlier shots of changed
+    media are not current for captions. The §9.9 entity and §9.10 attribute
+    filters select caption hits.
   - §8.11.5: the caption identity (vision provider, endpoint and model, the
     prompt hash, `image_height`, `max_images`, `max_keyframe_gap_s`). The raw
     answer of each shot is stored, keyed by the time range, the content and
     the identity: a failed shot is requested again alone, a re-detection that
     keeps a range keeps its caption, and a change to the parse rules rebuilds
-    the representations with no new vision request.
+    the representations with no new vision request. The one exception is an
+    answer that the secret screen withholds: it is stored empty, so a later
+    rule change cannot parse it again.
   - §8.11.6: a failure of one shot never sets `status="error"` and never
     retires a representation; the step SHOULD stop for the run on an error
     that every request repeats (authentication, `400`/`401`/`403`/`404`).
