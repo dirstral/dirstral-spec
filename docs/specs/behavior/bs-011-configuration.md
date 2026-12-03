@@ -1,7 +1,7 @@
 # bs-011: Configuration (single file)
 
 - **ID:** bs-011
-- **Version:** 0.28.0
+- **Version:** 0.29.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -363,6 +363,15 @@ media:
     max_input_chars: 200000   # input of one request, in code points, at least 4000; larger is split into parts
     max_output_tokens: 4096   # answer of one request, at least 256
     include_captions: false   # add shot captions (SPEC.md §8.11) to the input
+  faces:                      # face detection (SPEC.md §8.14). Off by default. Needs shots. Boxes only, no identity.
+    engine: off               # off | serve
+    base_url: ""              # serve only, REQUIRED: the backend's http(s) root (POST /faces)
+    image_height: 720         # height the backend decodes each keyframe at, at least 64; never scaled up
+    min_score: 0.6            # a face with a lower score is dropped; in [0, 1]
+    min_face_px: 24           # a face with a shorter side below this (pixels of the decoded frame) is dropped; at least 8
+    max_faces_per_frame: 32   # faces kept on one keyframe, highest scores first; at least 1
+    timeout: 10m              # flat floor of the bound on one call
+    timeout_per_media_second: 1.0  # seconds of bound per second of media
 
 rerank:
   # Reranking auto-activates when a provider credential is present
@@ -481,6 +490,7 @@ security:
 
 ## Changelog
 
+- **0.29.0**: mirrors spec 0.109.0 (SPEC.md §8.14.1, §16.2): the template lists the `media.faces` block (`engine` `off` by default, `base_url`, `image_height` `720`, `min_score` `0.6`, `min_face_px` `24`, `max_faces_per_frame` `32`, `timeout` `10m`, `timeout_per_media_second` `1.0`).
 - **0.28.0**: mirrors spec 0.108.0 (SPEC.md §8.13.1, §16.2): the template lists the `model.synopsis` block (`provider`, `model`; unset means the `chat` binding) and the `media.synopsis` block (`enabled` `false` by default, `prompt` and `final_prompt` unset for the default prompts, `max_input_chars` `200000`, `max_output_tokens` `4096`, `include_captions` `false`).
 - **0.27.0**: mirrors spec 0.107.0 (bs-009 0.4.0; SPEC.md §16.2): the template lists
   `server.tls.key_exchange` (`hybrid` by default, or `hybrid_only`).

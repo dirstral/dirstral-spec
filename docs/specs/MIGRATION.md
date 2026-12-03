@@ -31,6 +31,7 @@ migration aid only and are not citable.
 | §8.11 Shot captions (new in 0.105.0) | n/a | the technique doc of §8.10 | To do |
 | §8.12 Shot on-screen text (new in 0.106.0) | n/a | the technique doc of §8.10 | To do |
 | §8.13 Media synopsis (new in 0.108.0) | n/a | a technique doc (its own) | To do |
+| §8.14 Faces (new in 0.109.0) | n/a | the technique doc of §8.10 | To do |
 | §9 Retrieval & answer generation | 1808–1959 | **`bs-003`** | **Done** |
 | §10 MCP Streamable HTTP | 1960–2023 | **`bs-004`** | **Done** |
 | §11 MCP lifecycle (wire) | 2024–2095 | **`bs-005`** | **Done** |

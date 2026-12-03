@@ -1,7 +1,7 @@
 # df-008: Error taxonomy (canonical codes)
 
 - **ID:** df-008
-- **Version:** 0.10.0
+- **Version:** 0.11.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -113,6 +113,10 @@ Each tool error returns an object with:
 - `SYNOPSIS_FAILED`: a synopsis request of a document failed (SPEC.md
   §8.13.8). Never the document error. Recorded on the run manifest record when
   a batch run is active; the next scan sends the failed request again.
+- `FACES_FAILED`: the face detection request of a video failed (SPEC.md
+  §8.14.7). Never the document error, because faces are not searchable.
+  Recorded on the run manifest record when a batch run is active; the next
+  scan requests the video again.
 - `FILE_TOO_LARGE`
 - `BINARY_SKIPPED`
 
@@ -152,6 +156,7 @@ every error.
 
 ## Changelog
 
+- **0.11.0**: spec 0.109.0: added `FACES_FAILED` (ingestion/extraction), SPEC.md §8.14.7.
 - **0.10.0**: spec 0.108.0: added `SYNOPSIS_FAILED` (ingestion/extraction), SPEC.md §8.13.8.
 - **0.9.0**: spec 0.106.0: added `ONSCREEN_TEXT_FAILED` (ingestion/extraction), SPEC.md §8.12.8.
 - **0.8.0**: spec 0.105.0: added `CAPTIONS_FAILED` (ingestion/extraction), SPEC.md §8.11.6.

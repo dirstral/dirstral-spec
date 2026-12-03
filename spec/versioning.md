@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.108.0`
+**Current spec version:** `0.109.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -61,6 +61,54 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Error `data` envelope (`{"code": ..., "retryable": ...}`) was not documented
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
+
+## 0.109.0: face detection
+
+One new optional step, two additive tables, one new error code, one new wire
+schema and eight config keys (`MINOR` per the pre-1.0 policy). It is off by
+default: an index without it has no rows and no change in any result.
+
+- §8.14 (new) **Faces.** A served backend finds the faces on the keyframes of
+  each shot (§8.10.5) and returns a box, a score and optional landmarks for
+  each face. The step is detection only: it MUST NOT store or return a face
+  embedding, an identity, a cluster or an inferred attribute, and identity
+  stays with recognition (§8.9). Faces are structure, not text: no chunk, no
+  hit, no citation and no tool surface in this version.
+  - §8.14.1: `media.faces.{engine, base_url, image_height, min_score,
+    min_face_px, max_faces_per_frame, timeout, timeout_per_media_second}`.
+    `serve` with `media.shots.detector: off` is `CONFIG_INVALID`.
+  - §8.14.2: face detection is its own step, at the end of a scan after shot
+    detection. It never holds back the done marker.
+  - §8.14.3: one request for each video, `POST {base_url}/faces` with the
+    path, the keyframe times and `image_height`. The daemon decodes no frame.
+  - §8.14.4: the response has `engine` and `frames` of
+    `{t_ms, width, height, faces}`, each face `{box, score, landmarks?}`
+    ([`spec/faces/response.schema.json`](faces/response.schema.json)).
+    Parse rules drop a face below `min_score` or `min_face_px` and keep at
+    most `max_faces_per_frame` faces on a keyframe. The daemon stores a
+    normalized form with only the members it defines.
+  - §8.14.5: for each shot, `frames`, `face_frames`, `face_count` (the most
+    faces on one keyframe), `face_frame_share` and `largest_face_share` (the
+    area of the largest face over the frame area), the shares rounded to four
+    decimal places.
+  - §8.14.6: the normalized response of each video is stored with its
+    content hash, request hash (shots, keyframe times, `image_height`) and
+    engine identity. A parse rule change rebuilds the per-shot rows with no
+    request. A media change deletes the per-shot rows, also while the engine
+    is `off`.
+  - §8.14.7: a failure never sets `status="error"`, never retires a
+    representation and never holds back the done marker.
+  - §8.14.8: the media, frames and boxes go only to the host of
+    `media.faces.base_url`. No export by default.
+- §5.11 (new) adds the additive tables `media_faces` and `media_shot_faces`.
+  No `PRAGMA user_version` bump.
+- §8.10: the keyframes are also read by face detection.
+- §14.4 adds `FACES_FAILED`. §16.2 adds the `media.faces` block.
+- Mirrors: bs-011 0.29.0, df-003 0.15.0, df-008 0.11.0, errors taxonomy. The
+  new §8.14 has no numbered document yet (MIGRATION.md: To do).
+- Motivation: archive enrichment. The number and size of the faces in a shot
+  tell an interview from a crowd, a studio shot from a graphic, and a close
+  shot from a wide one, with no identity and no text.
 
 ## 0.108.0: media synopsis
 
