@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.106.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.107.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -9370,6 +9370,7 @@ server:
     enabled: false
     cert_file: ""
     key_file: ""
+    key_exchange: hybrid        # bs-009: hybrid (X25519MLKEM768 preferred, X25519 accepted) | hybrid_only
   public: false
 
 # session timeouts for MCP sessions
@@ -9444,6 +9445,42 @@ security:
 * Origin checks:
 
   * if `Origin` header is present, enforce allowlist
+* TLS (new in 0.107.0): TLS 1.3 only, with the hybrid post-quantum group
+  `X25519MLKEM768` preferred. Only a connection that uses that group resists a
+  later quantum attack on its key exchange; an `X25519` connection, which
+  `hybrid` still accepts, does not. These rules apply when the daemon itself
+  terminates TLS (`--tls-cert` and `--tls-key`, or `server.tls.cert_file` and
+  `server.tls.key_file`):
+  * The daemon MUST accept TLS 1.3 only. A client that offers only TLS 1.2 or
+    an earlier version fails the handshake. (TLS 1.2 has no post-quantum key
+    exchange, so traffic recorded now could be decrypted later.)
+  * `server.tls.key_exchange` selects the key exchange groups:
+    * `hybrid` (the default): the daemon MUST support the hybrid group
+      `X25519MLKEM768` (IANA TLS group `0x11EC`: ML-KEM-768 combined with
+      X25519) and MUST prefer it. It also accepts `X25519` from a client that
+      does not offer the hybrid group.
+    * `hybrid_only`: the daemon accepts `X25519MLKEM768` only. A client that does
+      not offer it fails the handshake. The group is still a hybrid: the
+      connection keeps the X25519 part, so it is never weaker than `hybrid`.
+    * No value offers a pure post-quantum group (for example `MLKEM768`
+      alone), and the daemon MUST NOT accept one. The classical half keeps the
+      connection secure if the lattice problem under ML-KEM turns out weaker
+      than expected; the hybrid group needs both halves broken.
+    * Another value is `TLS_CONFIG_INVALID` (§14.1). With no certificate the
+      setting is still validated, and it has no other effect.
+  * Every listener that serves TLS MUST use the same settings.
+  * The implementation SHOULD warn at startup when a setting of its TLS library
+    (for example Go's `GODEBUG=tlsmlkem=0`) removes `X25519MLKEM768`.
+  * The certificate and its signature algorithm are the operator's choice, and
+    this edition sets no rule for them. Non-normative: an operator should move
+    to an ML-DSA certificate when the TLS library and the CA support one.
+  * Non-normative: when a reverse proxy or a tunnel terminates TLS in front of
+    the daemon, these rules do not reach that hop. The operator configures the
+    proxy for TLS 1.3 and `X25519MLKEM768`.
+* Outbound HTTPS: an HTTPS client of the implementation (a provider, the
+  facilitator, a remote daemon) MUST NOT remove a post-quantum hybrid group
+  that its TLS library offers by default, and MUST NOT set a minimum TLS
+  version lower than the library default.
 * Sensitive file defaults:
 
   * default excludes include the secret regex patterns listed in §7.2, and
