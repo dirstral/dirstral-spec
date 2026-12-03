@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.106.0`
+**Current spec version:** `0.107.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -62,6 +62,25 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
 
+## 0.107.0: TLS 1.3 and a post-quantum key exchange
+
+One new config key and a stricter TLS listener (`MINOR` per the pre-1.0
+policy). A client that offers only TLS 1.2 can no longer connect to a daemon
+that terminates TLS itself.
+
+- §17 **TLS.** The daemon accepts TLS 1.3 only. `server.tls.key_exchange`
+  (new): `hybrid`, the default, prefers `X25519MLKEM768` (ML-KEM-768 with
+  X25519) and accepts `X25519`; `hybrid_only` accepts `X25519MLKEM768` only
+  and still keeps the X25519 half; no value offers a pure post-quantum group;
+  another value is `TLS_CONFIG_INVALID`. Every TLS listener uses the same
+  settings. The certificate stays the operator's choice.
+- §17 **Outbound HTTPS.** A client keeps the post-quantum hybrid group that its
+  TLS library offers by default, and keeps the library's minimum TLS version.
+- §16.2 and bs-011: the template lists `server.tls.key_exchange`. bs-009 0.4.0
+  carries the rules.
+- Motivation: an attacker can record TLS 1.2 or classical-ECDHE traffic now and
+  decrypt it with a future quantum computer. TLS 1.3 with the hybrid group
+  closes that gap. dir2mcp #1198.
 ## 0.106.0: shot on-screen text
 
 One new optional step, one new `rep_type`, one additive table, one new error

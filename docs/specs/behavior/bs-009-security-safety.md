@@ -1,7 +1,7 @@
 # bs-009: Security & safety requirements
 
 - **ID:** bs-009
-- **Version:** 0.3.0
+- **Version:** 0.4.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -70,6 +70,46 @@ referenced here live in [df-001](../data-formats/df-001-connection-json.md) /
 
 - If an `Origin` header is present, enforce the allowlist.
 
+### TLS
+
+TLS 1.3 only, with the hybrid post-quantum group `X25519MLKEM768` preferred.
+Only a connection that uses that group resists a later quantum attack on its
+key exchange; an `X25519` connection, which `hybrid` still accepts, does not.
+These rules apply when the daemon itself terminates TLS (`--tls-cert` and
+`--tls-key`, or `server.tls.cert_file` and `server.tls.key_file`):
+- The daemon MUST accept TLS 1.3 only. A client that offers only TLS 1.2 or
+  an earlier version fails the handshake. (TLS 1.2 has no post-quantum key
+  exchange, so traffic recorded now could be decrypted later.)
+- `server.tls.key_exchange` selects the key exchange groups:
+  - `hybrid` (the default): the daemon MUST support the hybrid group
+    `X25519MLKEM768` (IANA TLS group `0x11EC`: ML-KEM-768 combined with
+    X25519) and MUST prefer it. It also accepts `X25519` from a client that
+    does not offer the hybrid group.
+  - `hybrid_only`: the daemon accepts `X25519MLKEM768` only. A client that does
+    not offer it fails the handshake. The group is still a hybrid: the
+    connection keeps the X25519 part, so it is never weaker than `hybrid`.
+  - No value offers a pure post-quantum group (for example `MLKEM768`
+    alone), and the daemon MUST NOT accept one. The classical half keeps the
+    connection secure if the lattice problem under ML-KEM turns out weaker
+    than expected; the hybrid group needs both halves broken.
+  - Another value is `TLS_CONFIG_INVALID` ([df-008](../data-formats/df-008-error-taxonomy.md)). With no certificate the
+    setting is still validated, and it has no other effect.
+- Every listener that serves TLS MUST use the same settings.
+- The implementation SHOULD warn at startup when a setting of its TLS library
+  (for example Go's `GODEBUG=tlsmlkem=0`) removes `X25519MLKEM768`.
+- The certificate and its signature algorithm are the operator's choice, and
+  this edition sets no rule for them. Non-normative: an operator should move
+  to an ML-DSA certificate when the TLS library and the CA support one.
+- Non-normative: when a reverse proxy or a tunnel terminates TLS in front of
+  the daemon, these rules do not reach that hop. The operator configures the
+  proxy for TLS 1.3 and `X25519MLKEM768`.
+### Outbound HTTPS
+
+- An HTTPS client of the implementation (a provider, the facilitator, a
+  remote daemon) MUST NOT remove a post-quantum hybrid group that its TLS
+  library offers by default, and MUST NOT set a minimum TLS version lower than
+  the library default.
+
 ### Sensitive-file defaults
 
 - Default excludes include the secret regex patterns defined in the configuration
@@ -101,6 +141,10 @@ referenced here live in [df-001](../data-formats/df-001-connection-json.md) /
 
 ## Changelog
 
+- **0.4.0** (spec 0.107.0): a TLS section. The daemon accepts TLS 1.3 only
+  and prefers the hybrid post-quantum group `X25519MLKEM768`;
+  `server.tls.key_exchange: hybrid_only` accepts that group only. Outbound HTTPS
+  clients keep the library's hybrid group.
 - **0.3.0** (spec 0.99.0): tool handlers refuse content that matches the
   secret set as bs-002 §7.2 defines it: a generic bearer-token match that a
   `security.secret_allow_patterns` match covers is cancelled. A document that
