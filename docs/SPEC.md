@@ -6565,7 +6565,6 @@ empty line. A block with no line is not written.
 
 ```text
 Language: <the source transcript's language tag>
-Duration: <time>
 
 Transcript:
 [00:00:04] <text>
@@ -6580,9 +6579,11 @@ Shot descriptions:
 ...
 ```
 
-* The `Language:` line is written only when the source transcript records a
-  `language` (§5.2), and the `Duration:` line only when the media duration is
-  known (§7.11.4). They form the first block.
+* The `Language:` line is the first block. It is written only when the
+  source transcript records a `language` (§5.2) of at most 64 code points.
+* The input holds no media duration. Thus a duration that becomes known or
+  changes does not change the input, and the representation is rebuilt from
+  the stored answers (§8.13.7).
 * The daemon adds nothing else: no file name, no path, no title from the
   file system and no metadata of the corpus.
 
@@ -6594,19 +6595,22 @@ Shot descriptions:
    the same time keep the block order (transcript, on-screen text, shot
    descriptions) and then their order in the block.
 2. The daemon fills the parts in sequence order. A part ends before the line
-   that would make the input of the part longer than `max_input_chars`. For
-   this count, the input of a part is its blocks without the first block (the
-   `Language:`, `Duration:` and `Part:` lines), because the `Part:` line
-   depends on where the next part starts. This gives the fewest parts that
-   hold the sequence in order.
-3. A single line whose part input would be longer than `max_input_chars` alone
-   is cut at the last code point that fits.
+   that would make the input of the part longer than `max_input_chars - 64`.
+   For this count, the input of a part is its whole input (its first block
+   included) without its `Part:` line. The `Part:` line depends on where the parts end, so the
+   count reserves `64` code points for it: a `Part:` line with part numbers
+   and hours of at most nine digits each is at most `64` code points long.
+   Thus the full input of every part, its `Part:` line included, is not
+   longer than `max_input_chars`, and this gives the fewest parts that hold
+   the sequence in order under that rule.
+3. A single line whose part input would be longer than `max_input_chars - 64`
+   alone is cut at the last code point that fits.
 
 Part `k` of `n` (counted from `1`) starts at the time of its first line, and
-ends at the start of part `k + 1`, or at the media duration (or the time of
-its last line, when the duration is not known) for the last part. The input of
-a part is assembled from its own lines with the rules above, and its first
-block has one more line after `Duration:`:
+ends at the start of part `k + 1`, or at the time of its last line for the last
+part. The input of a part is assembled from its own lines with the rules
+above, and its first block ends with one more line (after the `Language:`
+line, when there is one):
 
 ```text
 Part: <k> of <n>, <start time> to <end time>
@@ -6700,9 +6704,13 @@ prompt of §8.13.4 and the input of the part, and then one **final request**.
 **Merge.** The daemon merges the records of the parts in part order, with no
 model request:
 
-* **Segments.** A segment of part `k` at or after the end of part `k` is
-  dropped. A segment before the start of part `k` starts at the start of part
-  `k`. The segments of all parts are then sorted by `t` (a stable sort).
+* **Segments.** A segment of part `k` before the start of part `k` starts at
+  the start of part `k`. A segment of part `k` at or after the end of part `k`
+  is dropped, with two exceptions: the last part has no end bound, and a part
+  that starts and ends at the same time (its lines all have the time of the
+  next part's first line) keeps each of its segments at its start. The
+  segments of all parts are then sorted by `t` (a stable sort). A segment at
+  or after the media duration is dropped later, by the mapping (§8.13.6).
 * **People.** One person for each person id (§7.11.4). The first item gives
   the display name. The non-empty roles, in order and without repeats, are
   joined with `; `. `main` is `true` when any item of that person has `true`,
@@ -6731,7 +6739,23 @@ Topics:
 
 with the rules of §8.13.3 for blocks and lines, the segments in merged order,
 the people in merged order (`<display name>` alone when there is no role), and
-the topics in merged order. The default final prompt is:
+the topics in merged order.
+
+**Bound of the final input.** The final input is never longer than
+`max_input_chars`. When the input above is longer, the daemon thins it in
+this order, and stops as soon as it fits:
+
+1. It keeps every `m`-th segment line (the first, the `(m + 1)`-th, and so on),
+   with `m` the smallest whole number from `2` up that makes the input fit.
+   The kept lines still cover the whole recording.
+2. When the input does not fit with only the first segment line, it removes
+   people lines from the end, and then topic lines from the end.
+3. When it still does not fit, it cuts the input at the last code point that
+   fits.
+
+The thinning changes only the final input, never the merged record. It is
+deterministic, so the same merged record always gives the same final input.
+The default final prompt is:
 
 ```text
 These are notes on one recording, made part by part: the stories with their
@@ -6826,7 +6850,8 @@ The **input hash** of a document is the SHA-256, in lowercase hex, of the
 UTF-8 input text of the whole document (§8.13.3), before any split into parts.
 It changes when the transcript changes, when the on-screen text changes, when
 the captions change while they are included, and when the transcript language
-or the media duration changes.
+changes. It does not change with the media duration, because the input holds
+no duration (§8.13.3).
 
 The daemon stores the **answer** of each request, as the provider returned it,
 in `media_synopses` (§5.10). The key is the document, the `content_hash`, a
