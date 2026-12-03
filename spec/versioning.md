@@ -75,7 +75,8 @@ that terminates TLS itself.
   another value is `TLS_CONFIG_INVALID`. Every TLS listener uses the same
   settings. The certificate stays the operator's choice.
 - §17 **Outbound HTTPS.** A client keeps the post-quantum hybrid group that its
-  TLS library offers by default, and keeps the library's minimum TLS version.
+  TLS library offers by default, and never sets a minimum TLS version below the
+  library default (a higher minimum is allowed).
 - §16.2 and bs-011: the template lists `server.tls.key_exchange`. bs-009 0.4.0
   carries the rules.
 - Motivation: an attacker can record TLS 1.2 or classical-ECDHE traffic now and

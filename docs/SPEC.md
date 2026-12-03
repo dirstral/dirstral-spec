@@ -9370,7 +9370,7 @@ server:
     enabled: false
     cert_file: ""
     key_file: ""
-    key_exchange: hybrid        # SPEC.md §17: hybrid (X25519MLKEM768 preferred, X25519 accepted) | hybrid_only
+    key_exchange: hybrid        # bs-009: hybrid (X25519MLKEM768 preferred, X25519 accepted) | hybrid_only
   public: false
 
 # session timeouts for MCP sessions

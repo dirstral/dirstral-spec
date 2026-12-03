@@ -415,7 +415,7 @@ server:
     enabled: false
     cert_file: ""
     key_file: ""
-    key_exchange: hybrid        # SPEC.md §17: hybrid (X25519MLKEM768 preferred, X25519 accepted) | hybrid_only
+    key_exchange: hybrid        # bs-009: hybrid (X25519MLKEM768 preferred, X25519 accepted) | hybrid_only
   public: false
 
 # session timeouts for MCP sessions
@@ -471,7 +471,7 @@ security:
 
 ## Changelog
 
-- **0.27.0**: mirrors spec 0.107.0 (SPEC.md §17, §16.2): the template lists
+- **0.27.0**: mirrors spec 0.107.0 (bs-009 0.4.0; SPEC.md §16.2): the template lists
   `server.tls.key_exchange` (`hybrid` by default, or `hybrid_only`).
 - **0.26.0**: mirrors spec 0.106.0 (SPEC.md §8.12.1, §16.2): the template lists the `media.onscreen_text` block (`engine` `off` by default, `base_url`, `interval_s` `2.0`, `image_height` `720`, `min_score` `0.6`, `persistent_share` `0.5`, `timeout` `10m`, `timeout_per_media_second` `1.0`).
 - **0.25.0**: mirrors spec 0.105.0 (SPEC.md §8.11.1, §16.2): the template lists the `media.captions` block (`enabled` `false` by default, `prompt` unset for the default prompt, `image_height` `720`, `max_images` `1`).
