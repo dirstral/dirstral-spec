@@ -1,0 +1,111 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dirstral.dev/spec/faces/response.schema.json",
+  "title": "Face detection response",
+  "description": "Wire contract of the served face detection backend (SPEC 8.14.4): the JSON body that a backend returns with status 200 from POST /faces. Last changed in spec version 0.109.0. Detection only: a backend MUST NOT return a face embedding, an identity, a cluster or an inferred attribute, and the schema allows no member for one. The ingesting side validates every frame and face itself (SPEC 8.14.4) and does not rely on this schema alone.",
+  "type": "object",
+  "required": [
+    "engine",
+    "frames"
+  ],
+  "additionalProperties": false,
+  "properties": {
+    "engine": {
+      "type": "object",
+      "description": "Engine identity (SPEC 8.14.6): stored with the response.",
+      "required": [
+        "name",
+        "version"
+      ],
+      "additionalProperties": false,
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1
+        },
+        "version": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    "frames": {
+      "type": "array",
+      "description": "One entry for each keyframe that the backend read. A requested time with no entry is a keyframe with no faces. The ingesting side drops a frame whose t_ms the request does not hold, and keeps the first of two frames with the same t_ms (SPEC 8.14.4).",
+      "items": {
+        "type": "object",
+        "required": [
+          "t_ms",
+          "width",
+          "height",
+          "faces"
+        ],
+        "additionalProperties": false,
+        "properties": {
+          "t_ms": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The time of the keyframe in milliseconds from the start of the media. It is one of the times_ms of the request."
+          },
+          "width": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The width in pixels of the decoded frame that the backend read."
+          },
+          "height": {
+            "type": "integer",
+            "minimum": 1,
+            "description": "The height in pixels of the decoded frame that the backend read. It is at most the image_height of the request."
+          },
+          "faces": {
+            "type": "array",
+            "description": "The faces that the frame shows. An empty array means the frame shows no face.",
+            "items": {
+              "type": "object",
+              "required": [
+                "box",
+                "score"
+              ],
+              "additionalProperties": false,
+              "properties": {
+                "box": {
+                  "type": "array",
+                  "description": "[x1, y1, x2, y2]: the box of the face as fractions of the frame width and height, (0, 0) at the top left, with x1 < x2 and y1 < y2, clipped to the frame. The ingesting side drops a face with a box that breaks these rules, or whose shorter side in pixels is below media.faces.min_face_px (SPEC 8.14.4).",
+                  "minItems": 4,
+                  "maxItems": 4,
+                  "items": {
+                    "type": "number",
+                    "minimum": 0,
+                    "maximum": 1
+                  }
+                },
+                "score": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "description": "The confidence of the backend in the face. The ingesting side drops a face with a score below media.faces.min_score (SPEC 8.14.4)."
+                },
+                "landmarks": {
+                  "type": "array",
+                  "description": "Optional. Five points [x, y] as fractions of the frame width and height, in a backend-declared order (for example the two eyes, the nose and the two corners of the mouth). Stored; no value is derived from them. The ingesting side drops landmarks that break these rules and keeps the face (SPEC 8.14.4).",
+                  "minItems": 5,
+                  "maxItems": 5,
+                  "items": {
+                    "type": "array",
+                    "minItems": 2,
+                    "maxItems": 2,
+                    "items": {
+                      "type": "number",
+                      "minimum": 0,
+                      "maximum": 1
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+}

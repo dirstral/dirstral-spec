@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.108.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.109.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -1117,6 +1117,45 @@ searched: the `synopsis` representation and its chunks are.
 
 `(doc_id, content_hash, identity_hash, input_hash, request_index)` is unique.
 A failed request has no row (§8.13.8).
+
+### 5.11 `media_faces` and `media_shot_faces` (additive, §8.14)
+
+Two additive tables hold the faces of a video (§8.14). An index without face
+detection has no rows and behaves as before. Neither table is searched. No
+column holds a face embedding, an identity or an inferred attribute of a
+person (§8.14).
+
+**`media_faces`**, one row for each video that the daemon requested:
+
+* `doc_id` (PK, FK)
+* `content_hash`: the document content that the backend read
+* `request_hash`: the hash of the request inputs (§8.14.6)
+* `engine_json`: the backend's identity `{name, version}` from the response
+* `response`: the normalized response (§8.14.4)
+* `rules_json`: the parse rules that built the per-shot rows:
+  `{min_score, min_face_px, max_faces_per_frame}` (§8.14.6)
+* `created_unix`
+* `failed_unix`: OPTIONAL. Set when the last request failed (§8.14.7) and
+  cleared by the next successful one.
+
+A successful request replaces the row of the document in one transaction. A
+failure keeps the stored response and its hashes. A row can exist with a
+failure and no response: `response`, `engine_json`, `content_hash`,
+`request_hash` and `rules_json` are then empty, and the row holds no stored
+response.
+
+**`media_shot_faces`**, one row for each shot of a video with a stored
+response:
+
+* `doc_id` (FK)
+* `start_ms`, `end_ms`: the shot's time range
+* `frames`, `face_frames`, `face_count`: integers (§8.14.5)
+* `face_frame_share`, `largest_face_share`: numbers in `[0, 1]`, rounded to
+  four decimal places (§8.14.5)
+
+`(doc_id, start_ms)` is unique. A rebuild replaces all rows of the document
+in one transaction, so a reader never sees rows from two builds. A media
+change deletes the rows of the document (§8.14.6).
 
 ---
 
@@ -5647,8 +5686,9 @@ New in 0.103.0. Design rationale and measurements:
 A **shot** is a continuous run of frames from one camera take, bounded by
 cuts. When shot detection is on, dir2mcp finds the shots of each video and
 derives **keyframes** from them: the frames that later per-shot steps (for
-example a caption of a shot, §8.11) read. The on-screen text of a shot
-(§8.12) samples its own frames with the same formula.
+example a caption of a shot, §8.11, or the faces of a shot, §8.14) read.
+The on-screen text of a shot (§8.12) samples its own frames with the same
+formula.
 
 Shots are **structure, not text**. A shot produces no chunk, no hit and no
 citation of its own, and no search or `ask` result changes when detection is
@@ -6922,6 +6962,312 @@ the document, and the run's abort handling applies.
 A synopsis lists the people that a recording names, also private persons, and
 reaches every client that can search the corpus. §7.11.7 applies in the same
 way. The step adds names and roles as text and adds no biometric data.
+
+### 8.14 Faces (optional)
+
+New in 0.109.0. **Face detection** finds where faces are in the keyframes of
+each shot (§8.10.5). When this step is on, a detection backend returns a box
+and a score for each face on each keyframe. dir2mcp keeps the boxes and
+derives three values for each shot: the number of faces, the share of the
+keyframes that show a face, and the size of the largest face.
+
+The step is **detection only**. It finds that a face is in a frame and where.
+It does not find whose face it is:
+
+* The step MUST NOT store or return a face embedding, an identity, a cluster
+  of faces, or an inferred attribute of a person (for example an age, a
+  gender or an emotion). A backend MUST NOT return one of these. The daemon
+  stores only the members that §8.14.4 defines, so a member that a backend
+  adds is never stored.
+* Identity stays with recognition (§8.9). Recognition is a separate step with
+  its own configuration and backend. This step does not feed recognition, and
+  recognition does not read this step.
+
+Faces are **structure, not text**, as shots are (§8.10). A face produces no
+chunk, no hit and no citation, and no search or `ask` result changes when the
+step is turned on. This version stores the boxes and the per-shot values
+(§5.11) and defines no tool surface that returns them. A later version can
+expose the per-shot values, for example as attributes of per-shot hits.
+
+The step is off by default. It is domain-neutral: it uses no list of people
+and learns nothing from the frames.
+
+#### 8.14.1 Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `media.faces.engine` | `off` | `off` or `serve` (§8.14.3). |
+| `media.faces.base_url` | none | `serve` only, REQUIRED. The backend's `http` or `https` root. |
+| `media.faces.image_height` | `720` | The height in pixels at which the backend decodes each keyframe (§8.14.3). |
+| `media.faces.min_score` | `0.6` | A face with a lower score is dropped (§8.14.4). |
+| `media.faces.min_face_px` | `24` | A face whose shorter side is smaller than this, in pixels of the decoded frame, is dropped (§8.14.4). |
+| `media.faces.max_faces_per_frame` | `32` | The most faces that the daemon keeps on one keyframe (§8.14.4). |
+| `media.faces.timeout` | `10m` | The flat floor of the bound on one call (§8.14.3). |
+| `media.faces.timeout_per_media_second` | `1.0` | Wall-clock seconds that one second of media adds to the bound. |
+
+Face detection is **not** a cell of the §8.1.2 capability matrix. It has no
+provider profile and no credential, and it is on only when
+`media.faces.engine` is `serve`. This version defines no other engine.
+
+These configurations are `CONFIG_INVALID` at startup:
+
+* a `media.faces.engine` value other than `off` or `serve`;
+* `serve` with `media.shots.detector: off`. Face detection needs shots;
+* `serve` with a `media.faces.base_url` that is not an absolute `http` or
+  `https` URL with a host, or one that holds user information. The error MUST
+  NOT repeat the URL;
+* a `media.faces.image_height` less than `64`;
+* a `media.faces.min_score` outside `[0, 1]`, or one that is not a finite
+  number;
+* a `media.faces.min_face_px` less than `8`;
+* a `media.faces.max_faces_per_frame` less than `1`;
+* a negative `media.faces.timeout` or
+  `media.faces.timeout_per_media_second`.
+
+#### 8.14.2 Scope and order
+
+Face detection runs on documents of `doc_type` `video` that have a current
+shot set. The rule of §8.11.2 decides when a shot set is current: an earlier
+shot set that a failed detection left is current only when its `content_hash`
+equals the document's current `content_hash`. A video without a current shot
+set has no keyframes.
+
+The step runs at the end of a scan, after shot detection (§8.10). Thus a video
+whose shots were just detected is read in the same scan. Its order among the
+other per-shot steps (§8.11 to §8.13) has no effect: none of them reads faces,
+and this step reads none of them.
+
+**Face detection is its own step**, as shot detection (§8.10.6) and on-screen
+text (§8.12.2) are. It does not depend on the done marker of the document
+(§7.6), it never causes the other representations of a document to be derived
+again, and a failure of it never holds back the done marker.
+
+#### 8.14.3 The request
+
+**Keyframe times.** The **keyframe times** of a video are the keyframes of all
+its shots (§8.10.5), as integers in milliseconds, in ascending order.
+The shots do not overlap, so no time repeats. The step reads the keyframes,
+not frames of its own, so `media.shots.max_keyframe_gap_s` decides how many
+frames of a long shot it reads.
+
+**Request.** The daemon sends **one request for each video**: `POST
+{base_url}/faces` with `Content-Type: application/json` and this body:
+
+```json
+{"path": "<absolute media path>", "times_ms": [2800, 9100, 15400], "image_height": 720}
+```
+
+`times_ms` holds the keyframe times. `image_height` is
+`media.faces.image_height`. The backend decodes the frame at each time and
+scales it to that height with the aspect ratio kept. It never scales a frame
+up: a video with a smaller height is read at its own height. The daemon
+decodes no frame for this step. The path rules, the local copy for a corpus
+source that is not a local filesystem, and the rule that the daemon MUST NOT
+copy a response body into an error or a log are the same as for recognition
+(§8.9.3).
+
+**Bound.** The bound on one call is
+`max(media.faces.timeout, media_duration_s * media.faces.timeout_per_media_second)`,
+with the same rules as §8.10.3 (a zero floor means `10m`; an unknown duration
+leaves the floor alone; the HTTP client adds no shorter limit).
+
+**Backend.** Any face detector can serve the contract, for example a small
+convolutional network that returns boxes, scores and five landmarks. This
+spec names no model. A served face detector MAY share its process and
+`base_url` with the served shot detector (§8.10.3), the on-screen text backend
+(§8.12.4) and the recognition backend (§8.9).
+
+#### 8.14.4 The response and the parse rules
+
+**Response.** A conforming backend answers `200` with a JSON body that
+validates against
+[`spec/faces/response.schema.json`](../spec/faces/response.schema.json):
+
+* `engine`: `{name, version}`, the backend's identity (§8.14.6).
+* `frames`: an array of `{t_ms, width, height, faces}`:
+  * `t_ms`: one of the requested times;
+  * `width`, `height`: the size in pixels of the decoded frame that the
+    backend read;
+  * `faces`: an array of `{box, score, landmarks?}`:
+    * `box`: `[x1, y1, x2, y2]`, the box of the face as fractions of the frame
+      width and height, from `0` to `1`, with `x1 < x2` and `y1 < y2`.
+      `(0, 0)` is the top left corner of the frame. A backend clips a box to
+      the frame;
+    * `score`: the confidence of the backend in the face, from `0` to `1`;
+    * `landmarks`: OPTIONAL. Five points `[x, y]`, as fractions of the frame
+      width and height. The order is backend-declared (for example the two
+      eyes, the nose and the two corners of the mouth). The daemon stores them
+      and derives no value from them.
+
+The daemon MUST bound the response size that it reads (the reference
+implementation reads at most 16 MiB). A response over the bound is a failure
+(§8.14.7). With one keyframe every few seconds and a few faces on each, an
+hour of video is far below the bound.
+
+**Untrusted input.** The daemon treats the response as untrusted input. It
+applies these rules itself and does not rely on the backend's conformance to
+the schema:
+
+* A body that is not a JSON object with an `engine` that has a non-empty
+  string `name` and a non-empty string `version`, and with a `frames` array,
+  is a body that does not decode (§8.14.7).
+* The daemon drops a frame when its `t_ms` is not an integer that the request
+  holds, when `width` or `height` is not an integer of at least `1`, or when
+  `faces` is not an array. When two frames have the same `t_ms`, the first one
+  in the response applies and the other is dropped.
+* It drops a face when one of these is true:
+  * the score is not a finite number or is outside `[0, 1]`;
+  * the score is less than `media.faces.min_score`;
+  * the box is not an array of four finite numbers, a number is outside
+    `[0, 1]`, `x1 >= x2`, or `y1 >= y2`;
+  * the shorter side of the box in pixels,
+    `min((x2 - x1) * width, (y2 - y1) * height)`, is less than
+    `media.faces.min_face_px`.
+* It drops the `landmarks` of a face, and keeps the face, when `landmarks` is
+  not an array of exactly five arrays of two finite numbers in `[0, 1]`.
+* When more than `media.faces.max_faces_per_frame` faces of one frame remain,
+  it keeps that many: the faces with the highest scores, and for equal scores
+  the faces that come first in the response.
+* It ignores a member that it does not know.
+
+A keyframe time that has no frame after these rules is a keyframe with no
+faces. The other frames and faces continue.
+
+These are **parse rules**. The daemon applies them each time that it builds
+the per-shot values from a stored response (§8.14.6), not only when the
+response arrives.
+
+**Stored form.** The daemon stores the response in a normalized form: the
+`engine`, and the frames and faces that are left after the frame rule, the
+score range rule, the box rule and the landmark rule above, with only the
+members `t_ms`, `width`, `height`, `box`, `score` and `landmarks`. The
+`min_score`, `min_face_px` and `max_faces_per_frame` rules are not applied to
+the stored form, so a later change of one of them can use the faces that the
+backend returned.
+
+#### 8.14.5 Per-shot values
+
+For each shot `[start_ms, end_ms)` of the current shot set, let `F` be the
+keyframes of the shot (§8.10.5), with `k = |F|` (at least `1`), and let the
+**kept faces** of a keyframe be the faces of its frame that the parse rules of
+§8.14.4 keep. The daemon derives:
+
+* `frames`: `k`, the number of keyframes of the shot;
+* `face_frames`: the number of keyframes of the shot with at least one kept
+  face;
+* `face_count`: the largest number of kept faces on one keyframe of the shot,
+  or `0`. It is at most `media.faces.max_faces_per_frame`;
+* `face_frame_share`: `face_frames / frames`;
+* `largest_face_share`: the largest value of `(x2 - x1) * (y2 - y1)` over the
+  kept faces of all keyframes of the shot, or `0` when `face_count` is `0`.
+  The box is in fractions of the frame, so this is the area of the largest
+  face divided by the area of the frame.
+
+The daemon computes the two shares in IEEE 754 double precision and rounds
+each to four decimal places, with a half rounded away from zero. Thus each
+share is in `[0, 1]`, and the same stored response, shots and parse rules give
+the same values on every run. `frames` and `face_frames` are stored as well,
+so a reader can compute the exact ratio.
+
+#### 8.14.6 Storage and re-derivation
+
+**Stored response.** The daemon stores the normalized response of each video
+(§8.14.4) in `media_faces` (§5.11). The row records the `content_hash` of the
+content that the backend read, the request hash, the engine identity, and the
+parse rules that the per-shot rows were built with. The **request hash** is
+the SHA-256, in lowercase hex, of the UTF-8 text
+`{"image_height":H,"shots_ms":[[s0,e0],[s1,e1],...],"times_ms":[t0,t1,...]}`,
+with no white space and with the integers in decimal. `shots_ms` holds the
+time ranges of the current shots in shot order. The hash changes when the
+shots change, when `media.shots.max_keyframe_gap_s` changes and when
+`image_height` changes.
+
+**Per-shot rows.** The daemon writes the per-shot values (§8.14.5) to
+`media_shot_faces` (§5.11), one row for each shot, in one transaction that
+replaces all rows of the video. It builds them from the stored response only
+when the stored request hash equals the request hash of the current shots and
+configuration.
+
+`min_score`, `min_face_px` and `max_faces_per_frame` are parse rules: a change
+to one of them rebuilds the per-shot rows from the stored responses, with no
+new request. The `media_faces` row records the values that built the per-shot
+rows, so the daemon finds a changed value when it plans the step.
+
+**When the daemon requests a video.** While the engine is `serve`, the daemon
+requests a video that has a current shot set when one of these is true:
+
+* the video has no stored response;
+* the stored `content_hash` differs from the document's current
+  `content_hash`;
+* the stored request hash differs from the request hash of the current shots
+  and configuration, for example after a re-detection of the shots or a change
+  of `image_height` or `max_keyframe_gap_s`;
+* the last request for the video failed (§8.14.7);
+* the scan is a forced reindex (§7.6).
+
+Otherwise the daemon does not request the video. When the stored response is
+current and the per-shot rows are absent or were built with other parse rules,
+the daemon rebuilds the per-shot rows from the stored response. Until a new
+response arrives for changed shots, the earlier per-shot rows stay.
+
+**Engine identity.** A served engine declares its `name` and `version` only in
+a response. Thus a changed backend is used for the existing videos after a
+reindex, the same as §8.9.7.
+
+**Media change.** The per-shot rows describe the content of one
+`content_hash`. When the document's current `content_hash` differs from the
+stored one, the daemon MUST delete the per-shot rows of the video when it
+processes the changed content: before a new response arrives, and also while
+the engine is `off`. The stored response stays, unused, until a new response
+replaces it.
+
+**Engine off.** When `media.faces.engine` is `off`, the step does not run.
+The stored responses and the per-shot rows stay, with one exception: the media
+change rule above still applies.
+
+A tombstoned document's rows are deleted with it.
+
+#### 8.14.7 Failures
+
+A **face detection failure** is one of these: the local copy fails, the
+request fails in transport, the status is not `200`, the body does not decode
+(§8.14.4), the response is over the size bound, or the bound on the call
+expires.
+
+Faces are not searchable, so a failure MUST NOT set `status="error"` on the
+document, MUST NOT retire a representation and MUST NOT hold back the done
+marker of the document. The daemon:
+
+* logs a warning that names the document and the cause;
+* counts the failure in the run's error total;
+* records `FACES_FAILED` on the run manifest record when a batch run is active
+  (§8.6.11);
+* keeps the stored response and the per-shot rows from an earlier run, if any;
+* records that the last request failed (`failed_unix`, §5.11), so the next
+  scan requests the video again (§8.14.6).
+
+The media change rule of §8.14.6 is not a consequence of a failure. It deletes
+the per-shot rows of changed content also when the request for the new content
+fails.
+
+When the daemon stops (its own context ends), the failure says nothing about
+the document, and the run's abort handling applies.
+
+#### 8.14.8 Privacy
+
+A face box tells where a person is in a frame. It does not tell who the person
+is. In many jurisdictions a box of a face in a recording of a person is still
+personal data. The rules of this section keep the boxes on the host:
+
+* The daemon MUST NOT send the media, a frame or a face box of this step to a
+  host other than the host of `media.faces.base_url`.
+
+The rest of this section is non-normative. This version has no surface that
+returns the boxes, and no export of them. An operator who copies the boxes or
+the per-shot values out of the index, for example to give a data set to a
+third party, decides that alone and is responsible for it. The operator also
+decides where the backend runs: on the same host as the daemon, or on a host
+that the operator trusts with the frames.
 
 ---
 
@@ -8280,6 +8626,10 @@ Example tool execution error:
   never the document error: the document keeps its status and its
   representations. It is recorded on the run manifest record, and the next
   scan sends the failed request again.
+* `FACES_FAILED`: the face detection request of a video failed (§8.14.7).
+  It is never the document error: faces are not searchable, so the document
+  keeps its status and its representations. It is recorded on the run
+  manifest record, and the next scan requests the video again.
 * `FILE_TOO_LARGE`
 * `BINARY_SKIPPED`
 
@@ -9798,6 +10148,15 @@ media:
     max_input_chars: 200000   # input of one request, in code points, at least 4000; larger is split into parts
     max_output_tokens: 4096   # answer of one request, at least 256
     include_captions: false   # add shot captions (§8.11) to the input
+  faces:                      # face detection (§8.14). Off by default. Needs shots. Boxes only, no identity.
+    engine: off               # off | serve
+    base_url: ""              # serve only, REQUIRED: the backend's http(s) root (POST /faces)
+    image_height: 720         # height the backend decodes each keyframe at, at least 64; never scaled up
+    min_score: 0.6            # a face with a lower score is dropped; in [0, 1]
+    min_face_px: 24           # a face with a shorter side below this (pixels of the decoded frame) is dropped; at least 8
+    max_faces_per_frame: 32   # faces kept on one keyframe, highest scores first; at least 1
+    timeout: 10m              # flat floor of the bound on one call
+    timeout_per_media_second: 1.0  # seconds of bound per second of media
 
 rerank:
   # Reranking auto-activates when a provider credential is present
