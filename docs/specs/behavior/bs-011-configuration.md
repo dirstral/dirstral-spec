@@ -1,7 +1,7 @@
 # bs-011: Configuration (single file)
 
 - **ID:** bs-011
-- **Version:** 0.27.0
+- **Version:** 0.28.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -112,6 +112,9 @@ model:
   vision:                                  # image input (td-001 §8.1.10). Off until provider is set:
     provider: ""                           # never auto-selected, so frames never leave for a
     model: ""                              # provider nobody named. e.g. a Qwen-VL model on vLLM
+  synopsis:                                # media synopsis (SPEC.md §8.13), the chat cell. Unset provider
+    provider: ""                           # = the chat binding; set it for a long-context model
+    model: ""                              # unset = the profile's chat_model
   ocr:
     provider: mistral-ocr
     model: mistral-ocr-latest
@@ -353,6 +356,13 @@ media:
     persistent_share: 0.5     # share of all sampled frames that makes a text persistent; in (0, 1]
     timeout: 10m              # flat floor of the bound on one call
     timeout_per_media_second: 1.0  # seconds of bound per second of media
+  synopsis:                   # media synopsis (SPEC.md §8.13). Off by default. Needs a source transcript.
+    enabled: false
+    # prompt: "..."           # unset = the default prompt of SPEC.md §8.13.4; set but empty is CONFIG_INVALID
+    # final_prompt: "..."     # unset = the default final prompt of SPEC.md §8.13.5
+    max_input_chars: 200000   # input of one request, in code points, at least 4000; larger is split into parts
+    max_output_tokens: 4096   # answer of one request, at least 256
+    include_captions: false   # add shot captions (SPEC.md §8.11) to the input
 
 rerank:
   # Reranking auto-activates when a provider credential is present
@@ -471,6 +481,7 @@ security:
 
 ## Changelog
 
+- **0.28.0**: mirrors spec 0.108.0 (SPEC.md §8.13.1, §16.2): the template lists the `model.synopsis` block (`provider`, `model`; unset means the `chat` binding) and the `media.synopsis` block (`enabled` `false` by default, `prompt` and `final_prompt` unset for the default prompts, `max_input_chars` `200000`, `max_output_tokens` `4096`, `include_captions` `false`).
 - **0.27.0**: mirrors spec 0.107.0 (bs-009 0.4.0; SPEC.md §16.2): the template lists
   `server.tls.key_exchange` (`hybrid` by default, or `hybrid_only`).
 - **0.26.0**: mirrors spec 0.106.0 (SPEC.md §8.12.1, §16.2): the template lists the `media.onscreen_text` block (`engine` `off` by default, `base_url`, `interval_s` `2.0`, `image_height` `720`, `min_score` `0.6`, `persistent_share` `0.5`, `timeout` `10m`, `timeout_per_media_second` `1.0`).

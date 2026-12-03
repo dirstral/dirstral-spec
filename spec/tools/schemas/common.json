@@ -66,13 +66,13 @@
               "items": {
                 "type": "string"
               },
-              "description": "Optional (df-005, design 0004, bs-002 7.11): entity ids the recognizer attributed to this span, the normalized person id of an editorial annotation, or the names of a structured shot caption (SPEC 8.11.3). Same values the entities filter matches. Absent on a span that is not a recognition or editorial annotation or a shot caption."
+              "description": "Optional (df-005, design 0004, bs-002 7.11): entity ids the recognizer attributed to this span, the normalized person id of an editorial or synopsis (SPEC 8.13.6) annotation, or the names of a structured shot caption (SPEC 8.11.3). Same values the entities filter matches. Absent on a span that is not a recognition, editorial or synopsis annotation or a shot caption."
             },
             "attributes": {
               "type": "object",
               "additionalProperties": { "type": "string" },
               "propertyNames": { "not": { "pattern": "^dir2mcp:" } },
-              "description": "Optional (SPEC 9.10, design 0006, df-005, bs-002 7.11): the producer-defined key/value scopes attached to this annotation, for example {\"inning\": \"8\"}, the role, display_name and match provenance (match_score, external_id, external_name, external_date) of an editorial annotation, or the backend-declared role of an on-screen text chunk (SPEC 8.12.6). Same values the attributes filter matches. Absent on a span that is not a recognition or editorial annotation, a shot caption or an on-screen text chunk."
+              "description": "Optional (SPEC 9.10, design 0006, df-005, bs-002 7.11): the producer-defined key/value scopes attached to this annotation, for example {\"inning\": \"8\"}, the role, display_name and match provenance (match_score, external_id, external_name, external_date) of an editorial annotation, the display_name, role and main of a synopsis person annotation (SPEC 8.13.6), or the backend-declared role of an on-screen text chunk (SPEC 8.12.6). Same values the attributes filter matches. Absent on a span that is not a recognition, editorial or synopsis annotation, a shot caption or an on-screen text chunk."
             },
             "event": {
               "type": "string",
@@ -91,7 +91,7 @@
               "items": {
                 "type": "string"
               },
-              "description": "Optional (df-005): the recognizers that contributed to this annotation, for example [\"scorebug\"] or [\"playbyplay\",\"face\"]. Producer-defined tags, not a closed set and not a relevance signal. A client MAY use them to explain or weigh a hit, because recognizers differ in reliability. On an editorial annotation (df-005, bs-002 7.11) it is [<import source name>]. Same values the sources filter (bs-003, SPEC 9.11) matches."
+              "description": "Optional (df-005): the recognizers that contributed to this annotation, for example [\"scorebug\"] or [\"playbyplay\",\"face\"]. Producer-defined tags, not a closed set and not a relevance signal. A client MAY use them to explain or weigh a hit, because recognizers differ in reliability. On an editorial annotation (df-005, bs-002 7.11) it is [<import source name>]. Never present on a synopsis annotation (SPEC 8.13.6). Same values the sources filter (bs-003, SPEC 9.11) matches."
             }
           },
           "required": [
@@ -170,22 +170,30 @@
             "entities": {
               "type": "array",
               "items": { "type": "string" },
-              "description": "Optional (df-005, bs-002 7.11): entity ids of a whole-document annotation, for example the normalized person id of an editorial annotation on a document with no known duration."
+              "description": "Optional (df-005, bs-002 7.11): entity ids of a whole-document annotation, for example the normalized person id of an editorial or synopsis (SPEC 8.13.6) annotation on a document with no known duration."
             },
             "attributes": {
               "type": "object",
               "additionalProperties": { "type": "string" },
               "propertyNames": { "not": { "pattern": "^dir2mcp:" } },
-              "description": "Optional (df-005, bs-002 7.11, SPEC 9.10): key/value attributes of a whole-document annotation, for example the match provenance of an editorial annotation."
+              "description": "Optional (df-005, bs-002 7.11, SPEC 9.10): key/value attributes of a whole-document annotation, for example the match provenance of an editorial annotation or the display_name, role and main of a synopsis person annotation (SPEC 8.13.6)."
             },
             "event": {
               "type": "string",
               "description": "Optional (df-005, bs-002 7.11): the event token of a whole-document annotation, for example appears or description."
             },
+            "derivation": {
+              "type": "string",
+              "enum": [
+                "observed",
+                "generated"
+              ],
+              "description": "Optional (df-005, SPEC 8.13.6): whether this whole-document annotation records something observed or something a model generated. Absent means observed. generated on a synopsis chunk. A client MUST NOT present a generated span as a record of what happened."
+            },
             "sources": {
               "type": "array",
               "items": { "type": "string" },
-              "description": "Optional (df-005, bs-002 7.11): the sources of a whole-document annotation, for example [<import source name>] on an editorial annotation."
+              "description": "Optional (df-005, bs-002 7.11): the sources of a whole-document annotation, for example [<import source name>] on an editorial annotation. Never present on a synopsis annotation (SPEC 8.13.6)."
             }
           },
           "required": [

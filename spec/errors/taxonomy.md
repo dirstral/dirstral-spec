@@ -1,6 +1,6 @@
 # Error Taxonomy
 
-**Last changed in spec version:** `0.106.0`  
+**Last changed in spec version:** `0.108.0`  
 **Current spec version:** see [`spec/versioning.md`](../versioning.md), the single source (this file does not track it).
 
 Canonical error codes for all dir2mcp MCP tools and session operations.
@@ -65,6 +65,7 @@ processed again on a later scan (§7.7), whatever this column says.
 | `SHOTS_FAILED` | No | Shot detection failed (SPEC §8.10.7). Never the document error, because shots are not searchable; recorded on the run manifest record when a batch run is active, and the next scan retries shot detection alone |
 | `CAPTIONS_FAILED` | No | The caption of a shot failed: frame decode, an image over the vision bound, or a vision provider error (SPEC §8.11.6). Never the document error; recorded on the run manifest record when a batch run is active, and the next scan requests the failed shots again |
 | `ONSCREEN_TEXT_FAILED` | No | The on-screen text request of a video failed: local copy, transport, a status other than 200, an undecodable body, a response over the size bound, or the expired call bound (SPEC §8.12.8). Never the document error; recorded on the run manifest record when a batch run is active, and the next scan requests the video again |
+| `SYNOPSIS_FAILED` | No | A synopsis request of a document failed: a provider error of the synopsis binding (SPEC §8.13.8). Never the document error; recorded on the run manifest record when a batch run is active, and the next scan sends the failed request again |
 | `FILE_TOO_LARGE` | No | File exceeds the configured per-type size limit |
 | `BINARY_SKIPPED` | No | File classified as binary and skipped |
 

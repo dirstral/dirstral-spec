@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.107.0`
+**Current spec version:** `0.108.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -61,6 +61,75 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Error `data` envelope (`{"code": ..., "retryable": ...}`) was not documented
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
+
+## 0.108.0: media synopsis
+
+One new optional step, one new `rep_type`, one additive table, one new error
+code, eight config keys and one new optional `Span` field (`MINOR` per the
+pre-1.0 policy). It is off by default: an index without it has no rows and no
+change in any result.
+
+- §8.13 (new) **Media synopsis.** A text model writes a structured record of
+  each audio and video document (a header, the people with their roles,
+  topics, timed segments and a description) from its transcript and, when
+  present, its on-screen text. The record uses the editorial record shape
+  (§7.11.2) and the editorial mapping (§7.11.4), so its chunks are ordinary
+  hits that the entity, event and attribute filters select. It is model
+  output: every span carries `derivation` `generated` and no `sources`.
+  - §8.13.1: `media.synopsis.{enabled, prompt, final_prompt,
+    max_input_chars, max_output_tokens, include_captions}` and
+    `model.synopsis.{provider, model}`. The binding uses the `chat` cell; an
+    unset provider means the `chat` binding. Enabled with no resolvable
+    `chat` provider is `CONFIG_INVALID`; a valid binding with no credential
+    gives one warning, and the step does not run.
+  - §8.13.2: the step runs on documents with a source transcript (the first
+    audio track, not a translation; a sidecar counts), at the end of a scan
+    after shots, captions and on-screen text. It is its own step and never
+    holds back the done marker.
+  - §8.13.3: a deterministic input: `[HH:MM:SS] text` lines in a transcript
+    block and an on-screen text block (the persistent text excluded), and a
+    shot description block only with `include_captions: true`. An input
+    longer than `max_input_chars` (default `200000` code points) is split into
+    the fewest parts in time order.
+  - §8.13.4: one request for each document or part, with a default prompt
+    that asks for one JSON object. Parse rules keep the valid items, count the
+    dropped ones, and store an answer that does not parse as an empty record.
+  - §8.13.5: a document in parts takes one request for each part and one
+    final request. The part records merge deterministically (segments clamped
+    to their part, people by person id, topics in order), and the final
+    request writes only the header and the description.
+  - §8.13.6: one `synopsis` representation for each document, written only
+    when every request has an answer. Person ids use
+    `annotations.name_folds`, so a person filter finds the same person in an
+    editorial record and in a synopsis. A media change retires it, also while
+    the step is off. Secrets are screened before an answer is stored.
+  - §8.13.7: the raw answers are stored under the synopsis identity, the
+    input hash and the request index. A changed identity or input requests
+    again; a forced reindex and the rule, fold or duration changes rebuild
+    from the stored answers with no request.
+  - §8.13.8: a failure never sets `status="error"` and never retires a
+    representation. The stop rules of §8.11.6 apply to the step on its own.
+- §5.2 adds the `synopsis` `rep_type` and its `meta_json`. §5.10 (new) adds
+  the additive table `media_synopses`. No `PRAGMA user_version` bump.
+- §5.4 and df-005: a synopsis span carries `entities`, `event`, `attributes`
+  and `derivation` `generated`. The `document` span gains the optional
+  `derivation` field (common `Span` schema).
+- §7.11: a synopsis uses the record shape and is a different trust class.
+- §8.6.7: the derivation identity of `synopsis` is the synopsis identity.
+- §9.2 and §9.3: a synopsis hit carries `rep_type: synopsis`, and its citation
+  is the base form of the span, then ` › generated synopsis`.
+- §9.9, §9.10 and §9.11: synopsis hits are eligible for the entity, event and
+  attribute filters as `editorial` hits are, and never for the source filter.
+  The `search` and `ask` schema descriptions and the common `Span` say so.
+- §14.4 adds `SYNOPSIS_FAILED`. §16.2 adds the `model.synopsis` and
+  `media.synopsis` blocks.
+- Mirrors: bs-003 0.6.0, bs-011 0.28.0, df-003 0.14.0, df-005 0.7.0, df-007
+  0.13.0, df-008 0.10.0, errors taxonomy. The new §8.13 has no numbered
+  document yet (MIGRATION.md: To do).
+- Motivation: archive enrichment. The transcript of a long recording tells
+  what was said, but not who appears, what the stories are or where each one
+  starts. A synopsis makes those questions answerable with a cited time range,
+  from data that the index already holds.
 
 ## 0.107.0: TLS 1.3 and a post-quantum key exchange
 
