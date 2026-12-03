@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.107.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.108.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -624,7 +624,7 @@ The exact SQL types may vary; semantics must match.
 
 * `rep_id` (PK)
 * `doc_id` (FK)
-* `rep_type` (`raw_text|extracted_markdown|transcript|annotation_text|annotation_json|summary|editorial|recognition|caption|onscreen_text`)
+* `rep_type` (`raw_text|extracted_markdown|transcript|annotation_text|annotation_json|summary|editorial|recognition|caption|onscreen_text|synopsis`)
 * `rep_hash` (stable; changes when rep changes)
 * `created_unix`
 * `meta_json` (must include provider/model for OCR/transcription/annotations when applicable)
@@ -749,6 +749,34 @@ generated text. Its `meta_json` records:
 The `role` of a chunk, when it has one, lives on its `time` span `extra_json`
 as an attribute (df-005). The span has no `derivation`, because absent means
 `observed`.
+
+**Synopsis meta_json requirements (§8.13)**
+
+A `synopsis` representation holds the synopsis (§8.13) of one audio or video
+document: a record in the editorial shape that a text model wrote. It is
+model-derived. Its `meta_json` records:
+
+* `source`: `synopsis`.
+* `provider`, `base_url`, `model`: the synopsis binding (§8.13.1), with the
+  normalized `base_url` (empty for a hosted default).
+* `prompt_sha256`, `final_prompt_sha256`: the SHA-256 of
+  `media.synopsis.prompt` and of `media.synopsis.final_prompt`, in lowercase
+  hex.
+* `max_input_chars`, `max_output_tokens`, `include_captions`: the values of
+  the synopsis identity (§8.13.7).
+* `content_hash`: the document content that the synopsis describes
+  (§8.13.6); `input_sha256`: the input hash (§8.13.7).
+* `parts`: the number of parts, `1` for a document in one request (§8.13.3).
+* `name_folds`: the folds that built its person ids, an empty list when none
+  (§7.11.4).
+* `people`, `segments`, `topics`: the counts in the record;
+  `segments_dropped`, `items_dropped` and `unparsed`: the counts of §8.13.4 and
+  §8.13.6.
+* the detected-language fields below, for the synopsis text (§8.8).
+
+The `entities`, the `event` and the attributes of each annotation live on its
+chunk's span `extra_json` (df-005), with `derivation` `generated` and no
+`sources`.
 
 **Summary meta_json requirements (hierarchical retrieval, §9.7)**
 
@@ -916,15 +944,18 @@ Diarization is **off by default** and **provider-dependent** (§8.6.8); a
 non-diarized transcript carries no `speaker` field.
 
 The `document` span kind records whole-document scope: `start` and `end` are
-`0`. It is written for `editorial` chunks that have no time range (§7.11.4). A
-chunk with no span row is still served as a `document` span (df-005).
+`0`. It is written for `editorial` chunks that have no time range (§7.11.4)
+and for the description chunks of a synopsis (§8.13.6). A chunk with no span
+row is still served as a `document` span (df-005).
 
 For `time` spans produced by the **recognition** capability, `extra_json` MAY
 carry `entities`, `event`, `derivation` and `sources`. For `time` and
 `document` spans of an `editorial` chunk (§7.11.4), `extra_json` carries
 `entities` (people only), `event`, `attributes` and `sources`, and never
-`derivation`. **df-005 is the source of
-truth for all four**, including the normative rule that a consumer MUST NOT present a
+`derivation`. For `time` and `document` spans of a `synopsis` chunk
+(§8.13.6), `extra_json` carries `entities` (people only), `event`,
+`attributes` and `derivation` `generated`, and never `sources`. **df-005 is
+the source of truth for all five**, including the normative rule that a consumer MUST NOT present a
 `generated` annotation as the source's own account of what happened. They are
 optional and additive in the same way `speaker` is above.
 
@@ -1064,6 +1095,28 @@ A successful request replaces the row of the document in one transaction. A
 failure keeps the stored response and its hashes. A row can exist with a
 failure and no response: `response`, `engine_json`, `content_hash` and
 `request_hash` are then empty, and the row holds no stored response.
+
+### 5.10 `media_synopses` (additive, §8.13)
+
+One additive table holds the stored answers of the synopsis step (§8.13.7). An
+index without synopses has no rows and behaves as before. The table is not
+searched: the `synopsis` representation and its chunks are.
+
+**`media_synopses`**, one row for each answered request:
+
+* `doc_id` (FK)
+* `content_hash`: the document content that the input came from
+* `identity_hash`: the hash of the synopsis identity (§8.13.7)
+* `input_hash`: the input hash of the document (§8.13.7)
+* `request_index`: `0` for a document in one request; `0` to `n - 1` for the
+  parts and `n` for the final request of a document in `n` parts (§8.13.5)
+* `parts`: `n`, the number of parts (`1` for one request)
+* `answer`: the answer as the provider returned it, or empty (an empty answer,
+  or an answer withheld by the secret screen, §8.13.6)
+* `created_unix`
+
+`(doc_id, content_hash, identity_hash, input_hash, request_index)` is unique.
+A failed request has no row (§8.13.8).
 
 ---
 
@@ -2294,7 +2347,8 @@ identity. A provider, model or prompt change never invalidates or re-derives
 them. They are not the document's own content and not model output: a consumer
 MUST present them as an editor annotation from the named source (§9.3), never as
 transcript text and never as a recognizer's reading. An `editorial` span carries
-no `derivation` field (df-005).
+no `derivation` field (df-005). A synopsis (§8.13) uses the same record shape,
+but a model writes it: it is a different trust class.
 
 #### 7.11.1 Command
 
@@ -4245,6 +4299,14 @@ stable across re-indexing.
   §8.12.7 gives their re-derivation rule. Their spans are still observed
   (df-005): the model reads text that the frames show, it does not describe
   the picture.
+* **`synopsis` representations are model-derived** (§8.13). Their derivation
+  identity is the synopsis identity of §8.13.7. It is known from the
+  configuration, and the input hash (§8.13.7) adds the inputs: a changed
+  identity or a changed input requests a synopsis again, and the
+  representation changes only when every request of the document has an
+  answer. Unlike an `editorial` representation in the same record shape
+  (§7.11), a synopsis is model output, and its spans carry `derivation`
+  `generated`.
 * **`recognition` representations are model-derived** (§8.9). Their derivation
   identity is `{recognize, provider, recognizer.name, recognizer.version}`. The
   backend declares the name and version only in a response, so the comparison at
@@ -6390,6 +6452,440 @@ fails.
 When the daemon stops (its own context ends), the failure says nothing about
 the document, and the run's abort handling applies.
 
+### 8.13 Media synopsis (optional)
+
+New in 0.108.0. A **synopsis** is a structured record that a text model writes
+about one audio or video document from its transcript and, when present, its
+on-screen text (§8.12). The record has the shape of an editorial record
+(§7.11.2): a header, the people with their roles, topics, timed segments and a
+description. Thus a question about who is in a recording, what it covers or
+where a story starts finds the synopsis and cites its time range.
+
+A synopsis is **model output, not authored data**. It uses the editorial record
+shape and the editorial mapping (§7.11.4), but it is a different trust class: it
+has a derivation identity (§8.6.7), its spans carry `derivation` `generated`
+(df-005), and it carries no `sources`. A consumer MUST present a synopsis hit as
+a generated summary of the recording, never as an editor annotation and never
+as transcript text. A synopsis is also not the `summary` of §9.7: a `summary` is
+retrieval-only prose that expands to its child chunks, and a synopsis is a
+record whose chunks are ordinary hits.
+
+The step is off by default. It sends the transcript of each document to the
+synopsis model, so a deployment that must not send text out binds
+`model.synopsis` to a local endpoint (§8.5) or leaves the step off.
+
+#### 8.13.1 Configuration
+
+| Key | Default | Meaning |
+|---|---|---|
+| `media.synopsis.enabled` | `false` | Write a synopsis of each audio and video document. |
+| `media.synopsis.prompt` | the default prompt (§8.13.4) | The text that goes before the input of each request for a whole document or a part. |
+| `media.synopsis.final_prompt` | the default final prompt (§8.13.5) | The text of the final request of a document that the daemon splits into parts. |
+| `media.synopsis.max_input_chars` | `200000` | The largest input of one request, in Unicode code points (§8.13.3). |
+| `media.synopsis.max_output_tokens` | `4096` | The largest answer of one request, in tokens. |
+| `media.synopsis.include_captions` | `false` | Add the shot captions (§8.11) to the input. |
+| `model.synopsis.provider` | unset | The profile that writes the synopsis. Unset means the `chat` binding (§8.1.3). |
+| `model.synopsis.model` | unset | The model. Unset means the profile's `chat_model` (§8.1.1). |
+
+**Binding.** The synopsis uses the `chat` cell of the capability matrix
+(§8.1.2). When `model.synopsis.provider` is unset, the synopsis uses the `chat`
+binding, its provider and its model, as `ask` does. When it is set, the
+synopsis uses that profile and `model.synopsis.model`, or else the profile's
+`chat_model`. A separate binding lets a deployment use a long-context model for
+synopses and a small, fast model for `ask`.
+
+These configurations are `CONFIG_INVALID` at startup:
+
+* `media.synopsis.enabled: true` when no `chat` provider can be resolved for
+  the synopsis: `model.synopsis.provider` is unset and the `chat` binding
+  resolves to no profile (§8.1.3);
+* a `model.synopsis.provider` that names no profile, or a profile whose kind
+  has `❌` in the `chat` column (§8.1.2);
+* a `model.synopsis.provider` with no known model: `model.synopsis.model` is
+  unset and the profile has no `chat_model`;
+* a `media.synopsis.prompt` or `media.synopsis.final_prompt` that is set but
+  empty or holds only white space. An unset prompt is the default prompt;
+* a `media.synopsis.max_input_chars` less than `4000`;
+* a `media.synopsis.max_output_tokens` less than `256`.
+
+A binding that is valid but off, because its profile has no credential, is not
+a configuration error. The daemon logs one warning at startup and writes no
+synopsis for the whole run. This is not a per-document failure (§8.13.8).
+
+#### 8.13.2 Scope and order
+
+The synopsis runs on documents of `doc_type` `audio` or `video` that have an
+active **source transcript**: the `transcript` representation of the first
+audio track (§8.6.12), not a translation (§8.6.2), with at least one chunk. A
+sidecar transcript (§8.6.4) is a source transcript. The transcripts of other
+tracks and the translations are not input. A document with no source
+transcript has nothing to summarize: the step does not run for it.
+
+The step runs at the end of a scan, after shot detection (§8.10), captions
+(§8.11) and on-screen text (§8.12). Thus it reads the output that those steps
+wrote in the same scan. When one of them failed for a document in this scan,
+the synopsis uses the inputs that exist. When the missing input arrives in a
+later scan, the input changes, and the synopsis is requested again (§8.13.7).
+
+**The synopsis is its own step**, as captioning (§8.11.2) and on-screen text
+(§8.12.2) are. It does not depend on the done marker of the document (§7.6), it
+never causes the other representations of a document to be derived again, and
+a failure of it never holds back the done marker.
+
+#### 8.13.3 The input
+
+The daemon assembles the **input** of a document from its current
+representations. The assembly is deterministic, so the same representations
+always give the same input text.
+
+**Times.** A time is written `HH:MM:SS`: the whole hours with at least two
+digits, then the minutes and the seconds with two digits each. A time in
+milliseconds is rounded down to the second.
+
+**Lines.** Each input line is `[<time>] <text>`, where the text has each run of
+white space (line breaks included) replaced by one space and the surrounding
+white space removed. A line with no text is not written.
+
+* **Transcript.** One line for each chunk of the source transcript, in chunk
+  order. The time is the start of the chunk's first `time` span. The text is
+  the chunk text.
+* **On-screen text.** When the document has an active `onscreen_text`
+  representation (§8.12.6), one line for each line of each shot chunk, in
+  chunk order and then in line order. The time is the start of the chunk's
+  span. A line whose text equals the text of the line written just before it
+  is not written again. The persistent chunk (the span `[0, D)`) is not input:
+  a logo or a watermark says nothing about the content.
+* **Shot descriptions.** Only when `media.synopsis.include_captions` is
+  `true` and the document has an active `caption` representation (§8.11.4): one
+  line for each caption chunk, in chunk order. The time is the start of the
+  chunk's span.
+
+**Input text.** The input is these blocks, in this order, separated by one
+empty line. A block with no line is not written.
+
+```text
+Language: <the source transcript's language tag>
+Duration: <time>
+
+Transcript:
+[00:00:04] <text>
+...
+
+On-screen text:
+[00:00:10] <text>
+...
+
+Shot descriptions:
+[00:00:12] <text>
+...
+```
+
+* The `Language:` line is written only when the source transcript records a
+  `language` (§5.2), and the `Duration:` line only when the media duration is
+  known (§7.11.4). They form the first block.
+* The daemon adds nothing else: no file name, no path, no title from the
+  file system and no metadata of the corpus.
+
+**One request or parts.** When the input is not longer than
+`media.synopsis.max_input_chars` code points, the document is one request
+(§8.13.4). Otherwise the daemon splits it into **parts**:
+
+1. The lines of all blocks are put in one sequence, in time order. Lines with
+   the same time keep the block order (transcript, on-screen text, shot
+   descriptions) and then their order in the block.
+2. The daemon fills the parts in sequence order. A part ends before the line
+   that would make the input of the part longer than `max_input_chars`. For
+   this count, the input of a part is its blocks without the first block (the
+   `Language:`, `Duration:` and `Part:` lines), because the `Part:` line
+   depends on where the next part starts. This gives the fewest parts that
+   hold the sequence in order.
+3. A single line whose part input would be longer than `max_input_chars` alone
+   is cut at the last code point that fits.
+
+Part `k` of `n` (counted from `1`) starts at the time of its first line, and
+ends at the start of part `k + 1`, or at the media duration (or the time of
+its last line, when the duration is not known) for the last part. The input of
+a part is assembled from its own lines with the rules above, and its first
+block has one more line after `Duration:`:
+
+```text
+Part: <k> of <n>, <start time> to <end time>
+```
+
+**Why whole documents.** A synopsis that finds the stories of a recording needs
+the whole recording in view. In a measurement on long news recordings, fixed
+windows of a few minutes on a small model gave at least one story for each
+window and found no structure of the recording; the whole recording in one
+request found the stories. A deployment therefore SHOULD bind a model whose
+context holds its longest documents and SHOULD set `max_input_chars` to fit
+that context. Parts are the fallback for a document that does not fit.
+
+#### 8.13.4 The request and the answer
+
+A request is one user turn with the prompt text, one empty line and the input,
+and no conversation history. The answer is the text of the first answer, as for
+`chat`. The daemon SHOULD ask for a deterministic answer (temperature `0`) when
+the provider supports it, and it sets the largest answer to
+`media.synopsis.max_output_tokens`.
+
+The prompt is `media.synopsis.prompt`, unchanged. The default prompt is:
+
+```text
+You read the material of one recording: the speech transcript with start
+times and, when present, the text shown on screen and short descriptions of
+the shots. Write the notes that an archivist writes for this recording.
+Write every value in the language of the transcript, and write each name as
+the material writes it.
+Return only one JSON object with these keys:
+"header": one line: the name of the programme or the main subject;
+"people": an array of {"name": "...", "role": "...", "main": true or false},
+most important first. List only people whose name is said or shown in the
+material, and do not guess a name. "role" is the job title or description,
+as the screen shows it when it shows one. "main" is true for a person who
+speaks or appears, and false for a person who is only mentioned;
+"topics": at most 8 short topics;
+"segments": an array of {"t": "HH:MM:SS", "text": "..."}, one item for each
+story or part of the recording, in time order. "t" is the time where it
+starts, and "text" is one line about it. A story usually lasts several
+minutes: do not split one story into its parts. When the input is one part of
+a longer recording, a story that runs at the start of the part starts at the
+start of the part;
+"description": two to four sentences about the whole recording.
+```
+
+The default is domain-neutral. An operator who needs other output (another
+language, fixed topic names, more or fewer segments) changes the prompt. A
+changed prompt requests a synopsis of every document again (§8.13.7). On a large
+corpus that is at least one request for each document, so an operator SHOULD
+settle the prompt on a sample of the corpus first.
+
+**Reading the answer.** The daemon reads each answer with these rules. They are
+deterministic, so the same answer always gives the same record.
+
+1. Remove the surrounding white space. An empty answer gives an empty record.
+2. Find the JSON object of the answer: the whole answer, or the text from its
+   first `{` to its last `}`. When that text is not a JSON object, the answer
+   gives an empty record, and the daemon counts it as **unparsed** (§5.2). It
+   is still stored, so the daemon does not ask again under the same identity
+   and input (§8.13.7).
+3. From the object:
+   * `header` and `description`: a string, with the surrounding white space
+     removed. Another value, or an empty string, gives no value.
+   * `topics`: an array. Each string item, trimmed and not empty, is a topic.
+     The first of each repeated topic is kept. Other items are dropped.
+   * `people`: an array. Each object item with a string `name` that is not
+     empty after trimming is a person. Its `role` is a string member, trimmed,
+     and absent when it is empty or not a string. Its `main` is a boolean
+     member, and absent when it is not a boolean. Other items are dropped.
+   * `segments`: an array. Each object item with a `t` that parses by the
+     rules of §7.11.2 and a string `text` that is not empty after trimming is
+     a segment. Other items are dropped.
+   * Each other member is ignored. No member of the answer becomes an
+     attribute or an entity except by these rules.
+
+A dropped item is not an error. It is counted in `items_dropped` (§5.2).
+
+#### 8.13.5 A document in parts
+
+A document in `n` parts has `n + 1` requests: one for each part, with the
+prompt of §8.13.4 and the input of the part, and then one **final request**.
+
+**Merge.** The daemon merges the records of the parts in part order, with no
+model request:
+
+* **Segments.** A segment of part `k` at or after the end of part `k` is
+  dropped. A segment before the start of part `k` starts at the start of part
+  `k`. The segments of all parts are then sorted by `t` (a stable sort).
+* **People.** One person for each person id (§7.11.4). The first item gives
+  the display name. The non-empty roles, in order and without repeats, are
+  joined with `; `. `main` is `true` when any item of that person has `true`,
+  `false` when an item has `false` and none has `true`, and absent otherwise.
+* **Topics.** The topics of all parts in order, with the first of each repeated
+  topic kept.
+* The `header` and the `description` of the parts are not used.
+
+**Final request.** The final request writes the header and the description of
+the whole document from the merged record. Its prompt is
+`media.synopsis.final_prompt`, and its input is:
+
+```text
+Segments:
+[<t>] <text>
+...
+
+People:
+<display name>, <roles>
+...
+
+Topics:
+<topic>
+...
+```
+
+with the rules of §8.13.3 for blocks and lines, the segments in merged order,
+the people in merged order (`<display name>` alone when there is no role), and
+the topics in merged order. The default final prompt is:
+
+```text
+These are notes on one recording, made part by part: the stories with their
+start times, the people and the topics. Write in the language of the notes.
+Return only one JSON object with these keys:
+"header": one line: the name of the programme or the main subject;
+"description": two to four sentences about the whole recording.
+```
+
+The daemon reads the final answer with the rules of §8.13.4 and uses only its
+`header` and `description`. The merged record with that header and description
+is the record of the document.
+
+For a document in one request, the record of the answer is the record of the
+document.
+
+#### 8.13.6 Representation
+
+The synopsis of one document is one `synopsis` representation (§5.2). It is
+built from the record of the document with the mapping of §7.11.4, with these
+differences:
+
+* Each span carries `derivation` `generated` (df-005) and no `sources`. No
+  provenance attribute is added: a synopsis has no source name, no `match`
+  object and no extra fields.
+* A person annotation carries the attributes `display_name`, `role` when
+  present, and `main` (the string `true` or `false`) when present.
+* The person ids use the §7.11.4 normalization with the configured
+  `annotations.name_folds`, so an `entities` filter that finds a person in an
+  `editorial` record finds the same person in a synopsis (§9.9).
+* "Whole media", the end of the last segment and the dropped segments
+  (`segments_dropped`) follow §7.11.4, with the duration of the media.
+
+The chunk order is the description chunks, then the people in record order,
+then the segments in time order.
+
+**Search.** Synopsis chunks are ordinary text hits for search, `ask` and
+citations (§9.2, §9.3). The time-window filter (§9.8) selects them by their
+span. The entity and event filter (§9.9) and the attribute filter (§9.10)
+select them as they select `editorial` hits. The source filter (§9.11) never
+selects them. A client that must tell a synopsis from an editorial record
+checks `rep_type: synopsis` (§9.2) or the span's `derivation`.
+
+**Never merged into other representations.** Synopsis text MUST NOT be written
+into a transcript chunk or span, and MUST NOT change how a transcript or an
+`editorial` representation is chunked.
+
+**When the daemon writes it.** The daemon writes the `synopsis` representation
+of a document only when every request of the document (§8.13.5) has a stored
+answer (§8.13.7) under the current key, empty or not. Until then the earlier
+`synopsis` representation, if any, stays active (but see the media change rule
+below). Thus a change of prompt, model or input replaces the synopsis of a
+document in one step.
+
+When the record of the document gives no chunk, the daemon writes no
+representation. It retires an earlier `synopsis` representation of the
+document.
+
+**Media change.** The `synopsis` representation records the `content_hash`
+(§5.1) of the content that it describes. When the document's current
+`content_hash` differs, the daemon MUST retire the representation, with its
+chunks and the summaries derived from it (§8.6.7), when it processes the
+changed content: before a new synopsis is complete, and also while the step is
+off (§8.13.7).
+
+**`rep_hash`.** The `rep_hash` covers the span kind, the time range, the text,
+the `entities`, the `event` and the attributes of each chunk, in chunk order,
+with an encoding that keeps field boundaries (the rules of §8.9.4).
+
+**Secrets.** A synopsis is derived text. The daemon screens each answer in full
+before it stores it (§7.2). An answer that matches a secret pattern is not
+stored as text: the daemon stores an empty answer, so that the request is not
+sent again, and logs a warning that names the document and the request (whole
+document, part or final), and not the match.
+
+#### 8.13.7 Synopsis identity, storage and re-derivation
+
+The **synopsis identity** is:
+
+* the synopsis binding: the provider, the normalized `base_url` and the model
+  (§8.13.1);
+* the SHA-256 of `media.synopsis.prompt` and the SHA-256 of
+  `media.synopsis.final_prompt`;
+* `media.synopsis.max_input_chars`, `media.synopsis.max_output_tokens` and
+  `media.synopsis.include_captions`.
+
+All of these are known from the configuration, so the daemon compares the
+configured identity with the stored one when it plans the step.
+
+The **input hash** of a document is the SHA-256, in lowercase hex, of the
+UTF-8 input text of the whole document (§8.13.3), before any split into parts.
+It changes when the transcript changes, when the on-screen text changes, when
+the captions change while they are included, and when the transcript language
+or the media duration changes.
+
+The daemon stores the **answer** of each request, as the provider returned it,
+in `media_synopses` (§5.10). The key is the document, the `content_hash`, a
+hash of the synopsis identity, the input hash and the request index: `0` for a
+document in one request, `0` to `n - 1` for the parts and `n` for the final
+request of a document in `n` parts. The representation is built from the
+stored answers with the rules of §8.13.4 to §8.13.6. Thus a later change to
+those rules, a change of `annotations.name_folds` or a change of the media
+duration rebuilds the representation from the stored answers, with no new
+request.
+
+While the step is on, the daemon requests each request of a document in scope
+that has no stored answer under that key. It sends the final request only when
+every part has a stored answer. Thus:
+
+* a new document is summarized once its source transcript exists;
+* a changed identity or a changed input requests a synopsis of the document
+  again;
+* a request that failed (§8.13.8) is sent again on the next scan, and the
+  requests that succeeded are not;
+* a forced reindex (§7.6) does not send stored requests again. It rebuilds the
+  representation from the stored answers. To summarize again with an
+  unchanged identity and input, an operator deletes the stored answers (the
+  reference implementation offers no command for this in this version).
+
+Stored answers for an earlier identity, input or content are unused. The daemon
+MAY delete them. A tombstoned document's stored answers are deleted with it.
+
+When `media.synopsis.enabled` is `false`, the step does not run. The stored
+answers and the active `synopsis` representations stay, and the
+representations stay searchable, with one exception: the media change rule of
+§8.13.6 still applies.
+
+#### 8.13.8 Failures
+
+A **synopsis failure** is a failure of one request of one document: a provider
+error (df-008 §14.5), with the codes of the chat path. A synopsis is one view
+of the document among several, so a failure MUST NOT set `status="error"` on
+the document and MUST NOT retire a representation. The daemon:
+
+* logs a warning that names the document, the request and the cause;
+* counts the failure in the run's error total;
+* records `SYNOPSIS_FAILED` on the run manifest record when a batch run is
+  active (§8.6.11);
+* stores nothing for the request, so the next scan sends it again
+  (§8.13.7), and sends no later request of that document in this scan.
+
+An answer that does not parse (§8.13.4) is not a failure: it is a stored, empty
+record.
+
+**A failure that every request repeats.** The rule of §8.11.6 applies to the
+synopsis step on its own: the daemon SHOULD stop the synopsis step for the
+rest of the run and log the cause once on an authentication error or a
+response status of `401`, `403` or `404`, and on a response status of `400`
+only when `10` requests in a row fail with it and no request succeeds between
+them. A `400` that one request causes, for example an input over the model's
+context, is a failure of that document alone. It does not stop the step.
+
+When the daemon stops (its own context ends), the failure says nothing about
+the document, and the run's abort handling applies.
+
+#### 8.13.9 Privacy (non-normative)
+
+A synopsis lists the people that a recording names, also private persons, and
+reaches every client that can search the corpus. §7.11.7 applies in the same
+way. The step adds names and roles as text and adds no biometric data.
+
 ---
 
 ## 9) Retrieval and answer generation
@@ -6483,14 +6979,18 @@ Each hit includes:
   * `page` (page)
   * `time` (start_ms/end_ms; on a diarized transcript MAY also carry
     `speaker`/`speaker_label`, §8.6.8)
-  * `document` (whole-document scope, for example an `editorial` description
-    chunk, §7.11.4)
+  * `document` (whole-document scope, for example an `editorial` or synopsis
+    description chunk, §7.11.4, §8.13.6)
 
 An `editorial` hit (§7.11) carries `rep_type: editorial`, and its span carries
 `sources` and, when present, `attributes` (with `match_score`, `external_id`,
 `external_name`, `external_date`). These fields are its provenance: a client
 uses them to tell an editor annotation from transcript text and from model
 output.
+
+A synopsis hit (§8.13) carries `rep_type: synopsis`, and its span carries
+`derivation` `generated` and no `sources`. A client uses them to tell a
+generated synopsis from an editor annotation and from transcript text.
 
 **Cross-file de-duplication.** When `dedup.retrieval: true`, search MUST collapse
 candidate hits whose source documents belong to the same duplicate group (§7.9)
@@ -6539,6 +7039,12 @@ Within answers, citations must be rendered as:
   Without a score the part `, match <score>` is left out. An `editorial` hit
   MUST NOT be rendered as a transcript citation alone, because that presents
   editor text as words spoken in the media.
+* synopsis (§8.13): the base form of the span, then ` › generated synopsis`.
+  A time span renders as `[news.mp4@t=04:10-09:30 › generated synopsis]`; a
+  `document` span renders as `[news.mp4 › generated synopsis]`. A `synopsis`
+  hit MUST NOT be rendered as a transcript citation alone or as an editor
+  annotation, because that presents model output as words spoken in the media
+  or as authored data.
 
 ### 9.4 RAG generation
 
@@ -7257,7 +7763,8 @@ and existing callers that never send them observe no change.
 `dir2mcp_search` (§15.2) and `dir2mcp_ask` (§15.3) MAY accept **optional**
 `entities` and `events`, each an array of strings, restricting hits to those
 derived from a recognition annotation (design 0004), an `editorial`
-annotation (§7.11) or a shot caption (§8.11) that matches. Absent or
+annotation (§7.11), a synopsis annotation (§8.13) or a shot caption (§8.11)
+that matches. Absent or
 empty means no filtering on that field, so existing callers observe no change.
 
 Promoted from design 0004 §7, where it shipped as a proposed delta "at
@@ -7270,21 +7777,23 @@ recognition capability landed; this declares what was already on the wire.
   backend-declared string, so this filter defines **no vocabulary** and MUST
   NOT constrain one: `pitch` and `at_bat` are the reference backend's values,
   not normative ones. The `editorial` values `appears`, `segment` and
-  `description` are fixed by §7.11.4.
+  `description` are fixed by §7.11.4, and a synopsis uses the same values
+  (§8.13.6).
 * **Person ids on `editorial` hits.** A requested `entities` element is compared
   with an `editorial` hit's entity ids after the §7.11.4 person id
   normalization, so `Пётр  Ёлкин` matches the id `пётр ёлкин`. A character fold
   applies only when `annotations.name_folds` sets one: with `"ё=е"`,
   `Петр Елкин` matches too. The normalization is idempotent, so a requested
-  normalized id matches too. It is applied to `editorial` hits only; against a
-  recognition hit the comparison stays literal.
+  normalized id matches too. It is applied to `editorial` and synopsis hits
+  only (§8.13.6); against a recognition hit the comparison stays literal.
 * **Multi-value semantics.** Within a field, **OR**: a hit matches if the
   annotation references **any** requested entity id, respectively if its
   `event` equals any requested value. Across the two fields, and against every
   other filter, **AND**. So `entities=[team:x]` with `events=[at_bat]` is a
   role-exact selection that entity ids alone cannot express.
-* **Eligibility.** Only hits derived from a recognition annotation or an
-  `editorial` annotation carry entities and an event, and a shot caption hit
+* **Eligibility.** Only hits derived from a recognition annotation, an
+  `editorial` annotation or a synopsis annotation (§8.13.6) carry entities and
+  an event, and a shot caption hit
   can carry entities (§8.11.3) but never an event. An on-screen text hit
   (§8.12.6) carries neither. A hit from any other
   representation does **not** match a non-empty filter, mirroring how the media time-window filter (§9.8)
@@ -7328,8 +7837,8 @@ ingestion and be recoverable per annotation, exactly as the annotation's
 entities and `event` must; persisting the annotation text alone is not
 conforming, because it makes this filter unimplementable and silently discards
 data the backend computed. "Recoverable" has a defined wire surface: when the
-annotation carries attributes, a recognition-derived, `editorial`, caption or
-on-screen text hit's
+annotation carries attributes, a recognition-derived, `editorial`, synopsis,
+caption or on-screen text hit's
 `span` MUST include that `attributes` map (§15.1.1 shared `Span`), mirroring how `entities` and
 `event` surface there; the property is omitted only when the annotation has no
 attributes. A MAY here would let a server accept the filter and hide the very
@@ -7353,8 +7862,8 @@ acceptable values:
 * **Values match literally**, case-sensitively, as strings. An annotation that
   lacks a requested KEY does not match.
 * **Eligibility.** Only hits derived from a recognition annotation, an
-  `editorial` annotation (§7.11.4) or a shot caption (§8.11.3) carry
-  attributes, and an on-screen text hit carries at most the attribute `role`
+  `editorial` annotation (§7.11.4), a synopsis annotation (§8.13.6) or a shot
+  caption (§8.11.3) carry attributes, and an on-screen text hit carries at most the attribute `role`
   (§8.12.6); a hit from any other
   representation never matches a non-empty filter (mirrors §9.8, §9.9).
 * **Unknown values are not errors, and they do not poison the OR.** A value
@@ -7386,8 +7895,8 @@ recognition annotations in the same way.
 * **Within the field: OR.** A hit matches when its `sources` contains ANY
   requested value. **Against every other filter: AND.**
 * **Eligibility.** Only annotation-derived hits (recognition or `editorial`)
-  carry `sources`, and a shot caption hit or an on-screen text hit (§8.12.6)
-  never does; any other hit never matches a non-empty filter (mirrors
+  carry `sources`, and a shot caption hit, an on-screen text hit (§8.12.6) or a
+  synopsis hit (§8.13.6) never does; any other hit never matches a non-empty filter (mirrors
   §9.9, §9.10).
 * **Unknown values are empty, not errors** (mirrors §9.9).
 * **Pipeline placement.** Candidate-selection, before dedup, rerank and
@@ -7730,6 +8239,10 @@ Example tool execution error:
   (§8.12.8). It is never the document error: the document keeps its status
   and its representations. It is recorded on the run manifest record, and the
   next scan requests the video again.
+* `SYNOPSIS_FAILED`: a synopsis request of a document failed (§8.13.8). It is
+  never the document error: the document keeps its status and its
+  representations. It is recorded on the run manifest record, and the next
+  scan sends the failed request again.
 * `FILE_TOO_LARGE`
 * `BINARY_SKIPPED`
 
@@ -8949,6 +9462,9 @@ model:
   vision:                                  # image input (8.1.10). Off until provider is set:
     provider: ""                           # never auto-selected, so frames never leave for a
     model: ""                              # provider nobody named. e.g. a Qwen-VL model on vLLM
+  synopsis:                                # media synopsis (8.13), the chat cell. Unset provider
+    provider: ""                           # = the chat binding; set it for a long-context model
+    model: ""                              # unset = the profile's chat_model
   ocr:
     provider: mistral-ocr
     model: mistral-ocr-latest
@@ -9238,6 +9754,13 @@ media:
     persistent_share: 0.5     # share of all sampled frames that makes a text persistent; in (0, 1]
     timeout: 10m              # flat floor of the bound on one call
     timeout_per_media_second: 1.0  # seconds of bound per second of media
+  synopsis:                   # media synopsis (§8.13). Off by default. Needs a source transcript.
+    enabled: false
+    # prompt: "..."           # unset = the default prompt of §8.13.4; set but empty is CONFIG_INVALID
+    # final_prompt: "..."     # unset = the default final prompt of §8.13.5
+    max_input_chars: 200000   # input of one request, in code points, at least 4000; larger is split into parts
+    max_output_tokens: 4096   # answer of one request, at least 256
+    include_captions: false   # add shot captions (§8.11) to the input
 
 rerank:
   # Reranking auto-activates when a provider credential is present

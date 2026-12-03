@@ -1,7 +1,7 @@
 # df-005: Span
 
 - **ID:** df-005
-- **Version:** 0.6.0
+- **Version:** 0.7.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -81,8 +81,10 @@ a structured caption answer, and never `event` or `sources`; its `derivation`
 is `generated`. An on-screen text chunk (SPEC.md §8.12) can carry
 `attributes` with the one key `role`, and never `entities`, `event` or
 `sources`. It has no `derivation`: the backend read the text from the frames,
-and absent means `observed`. Any other chunk that is not a recognition or
-editorial annotation carries none of them.
+and absent means `observed`. A synopsis chunk (SPEC.md §8.13) uses the fields
+of an editorial annotation (below), with `derivation` `generated` and never
+`sources`. Any other chunk that is not a recognition or editorial annotation
+carries none of them.
 
 ### Editorial annotation metadata on a `time` or `document` span
 
@@ -107,6 +109,23 @@ source nor a model's description: it is authored data, and the hit's
 `rep_type: editorial` says so. A consumer MUST present it as an editor
 annotation from the named source, never as transcript text and never as model
 output.
+
+### Synopsis metadata on a `time` or `document` span
+
+A synopsis (SPEC.md §8.13) is a record in the editorial record shape that a
+text model writes. Its chunks use the editorial mapping of SPEC.md §7.11.4 and
+the span kinds below, with three differences:
+
+* `derivation` is `generated` on every span, also on the `document` span. A
+  consumer MUST present a synopsis hit as a generated summary of the
+  recording, never as an editor annotation and never as transcript text.
+* `sources` is never present: a synopsis has no import source.
+* `attributes` holds `display_name`, `role` when the record gives one and
+  `main` (the string `true` or `false`) when the record gives one, on a person
+  annotation only. No match provenance and no extra field is added.
+
+`rep_type: synopsis` on the hit also tells a synopsis from an `editorial`
+record. SPEC.md §8.13.6 is the normative text.
 
 Span kinds, per annotation:
 
@@ -180,6 +199,7 @@ A `Span` is exactly one of five variants, selected by `kind`. Each variant is
         "entities": { "type": "array", "items": { "type": "string" }, "description": "Optional (SPEC.md §7.11): entity ids of a whole-document annotation." },
         "attributes": { "type": "object", "additionalProperties": { "type": "string" }, "propertyNames": { "not": { "pattern": "^dir2mcp:" } }, "description": "Optional (SPEC.md §7.11, §9.10): attributes of a whole-document annotation." },
         "event": { "type": "string", "description": "Optional (SPEC.md §7.11): the annotation's event token." },
+        "derivation": { "type": "string", "enum": ["observed", "generated"], "description": "Optional (SPEC.md §8.13): generated on a synopsis chunk. Absent means observed." },
         "sources": { "type": "array", "items": { "type": "string" }, "description": "Optional (SPEC.md §7.11): the annotation's sources." }
       },
       "required": ["kind"]
@@ -211,8 +231,8 @@ The `document` variant is emitted by `dir2mcp_open_file` when the requested
 `page`, `start_ms`/`end_ms`, or `start_line`/`end_line`. It signals that
 `content` is the full extracted / transcript representation rather than a paged
 or timed slice. It is also the span of an `editorial` annotation with
-whole-document scope (SPEC.md §7.11.4), with the optional annotation fields
-above.
+whole-document scope (SPEC.md §7.11.4) and of a synopsis description chunk
+(SPEC.md §8.13.6), with the optional annotation fields above.
 
 ## Examples
 
@@ -229,10 +249,15 @@ above.
   "sources": ["example-catalogue"] }
 { "kind": "document", "event": "description",
   "attributes": { "match_score": "1.25" }, "sources": ["example-catalogue"] }
+{ "kind": "time", "start_ms": 0, "end_ms": 1800000, "event": "appears",
+  "entities": ["jane doe"], "derivation": "generated",
+  "attributes": { "display_name": "Jane Doe", "role": "presenter", "main": "true" } }
+{ "kind": "document", "event": "description", "derivation": "generated" }
 ```
 
 ## Changelog
 
+- **0.7.0**: spec 0.108.0: a synopsis chunk (SPEC.md §8.13) uses the editorial span fields `entities`, `event` and `attributes` on a `time` or `document` span, with `derivation` `generated` and never `sources`. The `document` span gains the optional `derivation` field. Additive.
 - **0.6.0**: spec 0.106.0: an on-screen text chunk (SPEC.md §8.12) uses the `time` span field `attributes` with the one key `role`, and no `derivation` (absent means `observed`). Additive.
 - **0.5.0**: spec 0.105.0: a shot caption chunk (SPEC.md §8.11) uses the `time` span fields `entities` and `attributes`, from a structured caption answer, with `derivation` `generated`. Additive.
 - **0.4.0**: spec 0.101.0: the `editorial` annotation (SPEC.md §7.11) uses the
