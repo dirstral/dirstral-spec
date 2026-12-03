@@ -6745,13 +6745,17 @@ the topics in merged order.
 `max_input_chars`. When the input above is longer, the daemon thins it in
 this order, and stops as soon as it fits:
 
-1. It keeps every `m`-th segment line (the first, the `(m + 1)`-th, and so on),
-   with `m` the smallest whole number from `2` up that makes the input fit.
-   The kept lines still cover the whole recording.
-2. When the input does not fit with only the first segment line, it removes
-   people lines from the end, and then topic lines from the end.
+1. It keeps the first segment line, every `m`-th line after it (the
+   `(m + 1)`-th, the `(2m + 1)`-th, and so on) and the last segment line, with
+   `m` the smallest whole number from `2` up that makes the input fit. The
+   first and the last lines always stay, so the kept lines cover the whole
+   recording. When no `m` makes the input fit, it keeps only the first and the
+   last segment lines (one line when there is one segment).
+2. When the input does not fit with those lines, it removes people lines from
+   the end, and then topic lines from the end.
 3. When it still does not fit, it cuts the input at the last code point that
-   fits.
+   fits. Only this step can lose the end of the recording, and only when the
+   first and the last segment lines alone are longer than `max_input_chars`.
 
 The thinning changes only the final input, never the merged record. It is
 deterministic, so the same merged record always gives the same final input.
