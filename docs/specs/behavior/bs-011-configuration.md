@@ -1,7 +1,7 @@
 # bs-011: Configuration (single file)
 
 - **ID:** bs-011
-- **Version:** 0.25.0
+- **Version:** 0.26.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -344,6 +344,15 @@ media:
     # prompt: "..."           # unset = the default prompt of SPEC.md §8.11.3; set but empty is CONFIG_INVALID
     image_height: 720         # keyframe height sent; never scaled up
     max_images: 1             # keyframes in one request, 1..8; the model server must accept that many
+  onscreen_text:              # shot on-screen text (SPEC.md §8.12). Off by default. Needs shots.
+    engine: off               # off | serve
+    base_url: ""              # serve only, REQUIRED: the backend's http(s) root (POST /ocr)
+    interval_s: 2.0           # longest time between two sampled frames of one shot; at least 0.5
+    image_height: 720         # height the backend decodes at, at least 64; never scaled up
+    min_score: 0.6            # a line with a lower score is dropped; in [0, 1]
+    persistent_share: 0.5     # share of all sampled frames that makes a text persistent; in (0, 1]
+    timeout: 10m              # flat floor of the bound on one call
+    timeout_per_media_second: 1.0  # seconds of bound per second of media
 
 rerank:
   # Reranking auto-activates when a provider credential is present
@@ -461,6 +470,7 @@ security:
 
 ## Changelog
 
+- **0.26.0**: mirrors spec 0.106.0 (SPEC.md §8.12.1, §16.2): the template lists the `media.onscreen_text` block (`engine` `off` by default, `base_url`, `interval_s` `2.0`, `image_height` `720`, `min_score` `0.6`, `persistent_share` `0.5`, `timeout` `10m`, `timeout_per_media_second` `1.0`).
 - **0.25.0**: mirrors spec 0.105.0 (SPEC.md §8.11.1, §16.2): the template lists the `media.captions` block (`enabled` `false` by default, `prompt` unset for the default prompt, `image_height` `720`, `max_images` `1`).
 - **0.24.0**: mirrors spec 0.104.0 (SPEC.md §8.1.10, §16.2): the template lists the `model.vision` block (`provider`, `model`); vision is off until `provider` is set and is never auto-selected.
 - **0.23.0**: mirrors spec 0.103.0 (SPEC.md §8.10.1, §16.2): the template lists the `media.shots` block (`detector` `off` by default, `threshold` `0.2`, `min_shot_s` `0.5`, `base_url`, `timeout` `10m`, `timeout_per_media_second` `1.0`, `max_keyframe_gap_s` `60`).

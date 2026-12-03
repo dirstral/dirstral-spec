@@ -72,7 +72,7 @@
               "type": "object",
               "additionalProperties": { "type": "string" },
               "propertyNames": { "not": { "pattern": "^dir2mcp:" } },
-              "description": "Optional (SPEC 9.10, design 0006, df-005, bs-002 7.11): the producer-defined key/value scopes attached to this annotation, for example {\"inning\": \"8\"}, or the role, display_name and match provenance (match_score, external_id, external_name, external_date) of an editorial annotation. Same values the attributes filter matches. Absent on a span that is not a recognition or editorial annotation or a shot caption."
+              "description": "Optional (SPEC 9.10, design 0006, df-005, bs-002 7.11): the producer-defined key/value scopes attached to this annotation, for example {\"inning\": \"8\"}, the role, display_name and match provenance (match_score, external_id, external_name, external_date) of an editorial annotation, or the backend-declared role of an on-screen text chunk (SPEC 8.12.6). Same values the attributes filter matches. Absent on a span that is not a recognition or editorial annotation, a shot caption or an on-screen text chunk."
             },
             "event": {
               "type": "string",
