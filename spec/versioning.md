@@ -93,7 +93,8 @@ default: an index without it has no rows and no change in any result.
     decimal places.
   - §8.14.6: the normalized response of each video is stored with its
     content hash, request hash (shots, keyframe times, `image_height`) and
-    engine identity. A parse rule change rebuilds the per-shot rows with no
+    engine identity. A new response and its per-shot rows are written in
+    one transaction. A parse rule change rebuilds the per-shot rows with no
     request. A media change deletes the per-shot rows, also while the engine
     is `off`.
   - §8.14.7: a failure never sets `status="error"`, never retires a

@@ -1138,7 +1138,8 @@ person (§8.14).
 * `failed_unix`: OPTIONAL. Set when the last request failed (§8.14.7) and
   cleared by the next successful one.
 
-A successful request replaces the row of the document in one transaction. A
+A successful request replaces the row of the document and the document's
+`media_shot_faces` rows in one transaction (§8.14.6). A
 failure keeps the stored response and its hashes. A row can exist with a
 failure and no response: `response`, `engine_json`, `content_hash`,
 `request_hash` and `rules_json` are then empty, and the row holds no stored
@@ -7179,14 +7180,25 @@ the SHA-256, in lowercase hex, of the UTF-8 text
 `{"image_height":H,"shots_ms":[[s0,e0],[s1,e1],...],"times_ms":[t0,t1,...]}`,
 with no white space and with the integers in decimal. `shots_ms` holds the
 time ranges of the current shots in shot order. The hash changes when the
-shots change, when `media.shots.max_keyframe_gap_s` changes and when
-`image_height` changes.
+shots, a keyframe time or `image_height` change. A change of
+`media.shots.max_keyframe_gap_s` changes the hash only when it changes a
+keyframe time. When no keyframe time changes, the request body is the same,
+so a new request cannot give other boxes, and the stored response stays
+current.
 
 **Per-shot rows.** The daemon writes the per-shot values (§8.14.5) to
 `media_shot_faces` (§5.11), one row for each shot, in one transaction that
 replaces all rows of the video. It builds them from the stored response only
 when the stored request hash equals the request hash of the current shots and
 configuration.
+
+**One transaction.** The daemon MUST write a new response and the per-shot
+rows built from it in the same transaction: the `media_faces` row, its
+`rules_json` and all `media_shot_faces` rows of the video. A rebuild for
+changed parse rules writes the per-shot rows and `rules_json` in one
+transaction too. Thus a stop of the daemon at any point leaves rows that
+were built from the stored response with the parse rules in `rules_json`,
+and never rows of an earlier shot set beside a newer response.
 
 `min_score`, `min_face_px` and `max_faces_per_frame` are parse rules: a change
 to one of them rebuilds the per-shot rows from the stored responses, with no
@@ -7201,7 +7213,8 @@ requests a video that has a current shot set when one of these is true:
   `content_hash`;
 * the stored request hash differs from the request hash of the current shots
   and configuration, for example after a re-detection of the shots or a change
-  of `image_height` or `max_keyframe_gap_s`;
+  of `image_height`, or a change of `max_keyframe_gap_s` that changes a
+  keyframe time;
 * the last request for the video failed (§8.14.7);
 * the scan is a forced reindex (§7.6).
 
