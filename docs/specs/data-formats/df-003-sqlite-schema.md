@@ -1,7 +1,7 @@
 # df-003: SQLite metadata schema
 
 - **ID:** df-003
-- **Version:** 0.14.0
+- **Version:** 0.15.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -315,6 +315,7 @@ and behaves exactly as before.
 
 ## Changelog
 
+- **0.15.0**: mirrors spec 0.109.0: the additive tables `media_faces` (`doc_id` as the key, `content_hash`, `request_hash`, `engine_json`, `response` in the normalized form, `rules_json`, `created_unix`, optional `failed_unix`; one row per document) and `media_shot_faces` (`doc_id`, `start_ms`, `end_ms`, `frames`, `face_frames`, `face_count`, `face_frame_share`, `largest_face_share`; unique per document and shot start), SPEC.md §5.11 and §8.14. No column holds a face embedding, an identity or an inferred attribute. Not searched; no new `rep_type`; no `user_version` bump.
 - **0.14.0**: mirrors spec 0.108.0: the `synopsis` `rep_type` and its `meta_json` (SPEC.md §5.2, §8.13), and the additive table `media_synopses` (`doc_id`, `content_hash`, `identity_hash`, `input_hash`, `request_index`, `parts`, `answer`, `created_unix`; unique per document, content, identity, input and request index; a failed request has no row), SPEC.md §5.10. The table is not searched; no `user_version` bump.
 - **0.13.0**: mirrors spec 0.106.0: the `onscreen_text` `rep_type` and its `meta_json` (SPEC.md §5.2, §8.12), and the additive table `media_onscreen_text` (`doc_id` as the key, `content_hash`, `request_hash`, `engine_json`, `response`, `created_unix`, optional `failed_unix`; one row per document), SPEC.md §5.9. The table is not searched; no `user_version` bump.
 - **0.12.0**: mirrors spec 0.105.0: the `caption` `rep_type` and its `meta_json` (SPEC.md §5.2, §8.11), and the additive table `media_shot_captions` (`doc_id`, `start_ms`, `end_ms`, `content_hash`, `identity_hash`, `answer`, `created_unix`; unique per document, time range, content and identity), SPEC.md §5.8. The table is not searched; no `user_version` bump.
