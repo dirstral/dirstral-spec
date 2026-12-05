@@ -1,7 +1,7 @@
 # td-001: Provider model & capability activation
 
 - **ID:** td-001
-- **Version:** 0.14.0
+- **Version:** 0.15.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -86,6 +86,10 @@ Defined `kind`s:
   that changes either). A TEI server also exposes an OpenAI-compatible
   `/v1/embeddings`; a `kind: openai` profile pointed at it keeps working, but it
   cannot serve late chunking, because that surface returns pooled vectors only.
+
+A `kind: openai` profile MAY also declare the chat request keys
+`chat_reasoning_effort`, `chat_max_tokens` and `chat_reasoning_tokens`
+(§8.1.11). With none of them set, a chat request is unchanged.
 
 Built-in profiles ship for common providers so operators typically only supply a
 credential.
@@ -183,7 +187,10 @@ falls open to `off`, and
 otherwise `ctx:<hash>` — a single opaque token hashing a canonical serialization
 of **every** context-generation input (generator provider **+ normalized
 endpoint**, model, `max_tokens`, `prompt_version`, and the effective prompt text;
-an operator prompt override is folded in via its content). The hash makes the
+an operator prompt override is folded in via its content; and the generator
+profile's `chat_reasoning_effort` (§8.1.11), only when it is set, and its
+`chat_reasoning_tokens` (§8.1.11), only when it is not `0`, so the token of a
+generator with neither key is the token of earlier versions). The hash makes the
 nested identity collision-free against the outer `|` delimiter and ensures a
 change to **any** generator input re-embeds rather than reusing vectors built
 from a different generator. The per-chunk `embedding_mode` (df-003 §5.3) is
@@ -464,6 +471,121 @@ does for `chat`. A deployment that must not send pixels out binds `vision` to a
 local endpoint (8.5), or leaves it off. Every step that uses it is off by
 default.
 
+#### 8.1.11 Chat request budget and reasoning effort (`kind: openai`, optional)
+
+New in 0.110.0. A reasoning model (a "thinking" model) can write reasoning
+before its answer. Behind an OpenAI-compatible endpoint, the server can return
+that reasoning in a separate message field (for example `reasoning` or
+`reasoning_content`), and the reasoning tokens count against the cap of the
+completion. When the reasoning uses the whole cap, the answer text is empty. A
+step with a short cap (for example the hypothetical document of a query
+transform) then fails on every call, and a long answer can fail too. Three
+optional profile keys let an operator run such a model: they set its reasoning
+effort, set the output budget, and give each completion room for the
+reasoning.
+
+**Keys.** A `kind: openai` profile (8.1.1) MAY declare:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `chat_reasoning_effort` | unset | The reasoning effort of every `chat` completion of the profile. The daemon sends it as the request field `reasoning_effort`. Unset: the daemon does not send the field. |
+| `chat_max_tokens` | `4096` | The output budget of a `chat` completion that has no cap of its own (below). |
+| `chat_reasoning_tokens` | `0` | An allowance for the reasoning. The daemon adds it to the cap of every `chat` completion of the profile. |
+
+* **Scope.** The keys apply to the `chat` capability of the profile, that is to
+  every chat completion that a client of that profile sends, whichever step
+  sends it: the `ask` answer, a query transform, contextual retrieval (SPEC §8.1.8),
+  a summary (bs-003 §9.7), a translation (td-003 §8.6.2), and the synopsis
+  (SPEC §8.13) when its binding names the profile. They do not apply to `vision` (8.1.10). They have
+  no environment variable and no flag.
+* **The effort value is passed through.** Servers accept different values (for
+  example `none`, `low`, `high`, or a number), and a value that one server
+  accepts, another can refuse. The daemon does not enumerate the values. It
+  sends the configured value verbatim, as a JSON string. A value is a token of
+  1 to 32 characters from `A`-`Z`, `a`-`z`, `0`-`9`, `_` and `-`. A YAML
+  integer is accepted as its decimal string (`50` and `"50"` are the same
+  value).
+* **The cap of a completion.** A step that bounds its own answer has a
+  per-call cap (in the reference implementation, 256 tokens for the
+  hypothetical document of HyDE, 128 for a cross-lingual query variant,
+  `retrieval.contextual.max_tokens` for a context and
+  `media.synopsis.max_output_tokens` for a synopsis). Every other completion
+  (for example the `ask` answer) uses `chat_max_tokens`. The cap that the
+  daemon sends is that value plus `chat_reasoning_tokens`. `chat_max_tokens`
+  does not change a per-call cap. With the defaults every cap is the cap of
+  earlier versions, and with no key set a request is unchanged byte for byte.
+  Example: `chat_reasoning_tokens: 4096` gives a HyDE cap of 4352 and an `ask`
+  cap of 8192.
+* An operator SHOULD set `chat_reasoning_tokens` only for a model that
+  reasons. On a model that does not reason, the allowance lets an answer run
+  past the cap of its step.
+
+**Validation.** These configurations are `CONFIG_INVALID` at load. The message
+names the profile and the key:
+
+* one of the keys on a profile whose kind is not `openai`;
+* a `chat_reasoning_effort` that is set but empty or holds only white space,
+  that is not a token as above, or that is a YAML value other than a string or
+  an integer;
+* a `chat_max_tokens` less than `1`;
+* a `chat_reasoning_tokens` less than `0`.
+
+A YAML null is the same as an absent key.
+
+**A server that refuses the effort.** A server can answer HTTP 400 and name
+`reasoning_effort` as the parameter that it refuses (in a structured `param`
+field, or in a rejection phrase that the name follows). It can refuse the
+field (it does not know it) or the value (it does not accept that value for
+the model). Both are a refusal, and a refusal is not a failure of the call.
+The daemon sends the request once more without the field. It remembers the
+refusal for that endpoint, model and value for the rest of the process, so
+later completions with that value go without the field. A completion with
+another value (for example from another profile on the same endpoint and
+model) still sends its own value. The daemon logs one warning for each
+endpoint, model and value. The warning names the profile, the parameter and
+the value. It MUST NOT carry the error body, because a server can echo request
+content in it. A 400 that does not name the parameter stays a provider error
+of the chat path (df-008 §14.5).
+
+**The budget ran out before the answer.** A completion with an empty answer
+text and `finish_reason` `length` is a provider error, with the codes of the
+chat path (df-008 §14.5). It is not retryable, because the same request runs out
+again. Its message:
+
+* MUST say that the output budget ran out before any answer text;
+* MUST name the cap that the daemon sent;
+* MUST name `chat_reasoning_effort` and `chat_reasoning_tokens` as the
+  remedies;
+* SHOULD say so when the message of the response carries a reasoning field.
+
+The error and every log line MUST NOT carry the reasoning text.
+
+**Identity.** `chat_reasoning_effort` changes the text that a model writes, so
+it is a generator input. `chat_reasoning_tokens` changes the cap that the
+daemon sends, and the cap is a generator input too: on a model that writes
+less reasoning than the allowance, the answer can use the rest. Both keys join
+each identity that already names the cap of a chat completion: the
+context-generator identity of contextual retrieval (8.1.4, td-003 §8.6.7) and
+the synopsis identity (SPEC §8.13.7). Each joins as one more field, the effort
+only when it is set and the allowance only when it is not `0`. Thus an
+identity recorded before 0.110.0, and the identity of a profile with neither
+key, stay equal: no corpus re-embeds and no synopsis is requested again on
+upgrade. An identity that names no cap (the derivation identity `{capability,
+provider, model, version, language}` of td-003 §8.6.7, the summary generator
+identity) does not name these keys either. The identity records the
+configured effort, also when the server refused it.
+
+`chat_max_tokens` is not part of any identity. It applies only to a completion
+that has no cap of its own, and no identity that names a cap covers such a
+completion.
+
+**Operator guidance (non-normative).** For a thinking model behind an
+OpenAI-compatible endpoint, first find the effort values that the server
+accepts. When one of them turns the reasoning off (often `none`), set it: the
+caps then hold as before. When the server can only reduce the reasoning (for
+example `low`), set that effort and an allowance, for example
+`chat_reasoning_tokens: 4096`.
+
 ### 8.2 STT providers
 
 * STT provider is selected per 8.1.3 among STT-capable profiles (8.1.2):
@@ -713,6 +835,7 @@ it MUST NOT make ingestion fail.
 
 ## Changelog
 
+- **0.15.0**: mirrors spec 0.110.0: §8.1.11 (new) the optional `kind: openai` chat request keys `chat_reasoning_effort` (passed through as `reasoning_effort`; unset = not sent), `chat_max_tokens` (default `4096`, the budget of a completion with no cap of its own) and `chat_reasoning_tokens` (default `0`, added to every cap); validation, a server refusal of the field or its value (one retry without it, remembered for the endpoint, model and value, one warning), the clear error for an answer budget that ran out, and the identity rule (the effort when set and the allowance when not `0` join the contextual and synopsis identities; `chat_max_tokens` joins none). §8.1.1 names the keys. §8.1.4: the contextual generator token covers the effort when set and the allowance when not `0`.
 - **0.14.0**: mirrors spec 0.105.0: §8.1.10 names shot captions (SPEC.md §8.11) as the first step that uses `vision`. No change to the capability.
 - **0.13.0**: mirrors spec 0.104.0: §8.1.2 gains the `vision` column (footnote ⁴: `kind: openai` vision is endpoint- and model-dependent); §8.1.10 (new) image input: an explicit binding only (never auto-selected), inline base64 request shapes per kind, the request bound, errors, identity and privacy.
 - **0.12.0**: §8.2 (spec 0.99.0): a well-formed STT response with empty text and no segment that holds text is a **no-speech result**, a successful decode, not a provider error; a malformed response stays an error. §8.2.3/§8.2.4: a no-speech identifier response that reports no language is no signal. §8.1.2: the extraction-engine list names `libreoffice`. A segment with a `start` or an `end` but no `text` is malformed. The Gemini generated text is the text field of the normalized response.

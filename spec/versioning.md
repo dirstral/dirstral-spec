@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.109.0`
+**Current spec version:** `0.110.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -61,6 +61,51 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Error `data` envelope (`{"code": ..., "retryable": ...}`) was not documented
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
+
+## 0.110.0: chat request budget and reasoning effort
+
+Three new optional profile keys (`MINOR` per the pre-1.0 policy). No default
+changes: with none of them set, a chat request is unchanged byte for byte, and
+no recorded identity changes.
+
+- §8.1.11 (new) **Chat request budget and reasoning effort.** A reasoning
+  model behind an OpenAI-compatible endpoint can return its reasoning in a
+  separate field, and the reasoning tokens count against the cap. When the
+  reasoning uses the whole cap, the answer is empty. A `kind: openai` profile
+  MAY now declare:
+  - `chat_reasoning_effort`: sent as `reasoning_effort` on every `chat`
+    completion of the profile, verbatim, as a JSON string. Unset: not sent.
+    The values are passed through, not enumerated, because servers differ.
+  - `chat_max_tokens` (default `4096`): the budget of a completion that has
+    no cap of its own (the `ask` answer, for example).
+  - `chat_reasoning_tokens` (default `0`): an allowance added to the cap of
+    every `chat` completion of the profile, the per-call caps included.
+  - Validation: a key on another kind, an empty or malformed effort, a
+    `chat_max_tokens` below 1 and a negative allowance are `CONFIG_INVALID`.
+  - A 400 that names `reasoning_effort` as the refused parameter (the field
+    or its value) gets one retry without it; the refusal is remembered for
+    that endpoint, model and value, with one warning that names the profile,
+    the parameter and the value.
+  - An empty answer with `finish_reason` `length` stays a provider error of
+    the chat path, but its message names the cap that was sent and the two
+    remedies, and never the reasoning text.
+  - Identity: the effort (only when it is set) and the allowance (only when
+    it is not `0`) join the identities that already name a cap (the
+    contextual generator token of §8.1.4 and the synopsis identity of
+    §8.13.7). `chat_max_tokens` joins no identity.
+- §8.1.1 names the keys. §8.1.4, §8.1.8, §8.6.7 and §5.5: the contextual
+  generator identity covers the effort when set and the allowance when not
+  `0`. §8.13.4 and §8.13.7: the synopsis cap adds the allowance, and the
+  synopsis identity and its `meta_json` (§5.2) carry the effort when set and
+  the allowance when not `0`. §16.2 lists the keys.
+- Mirrors: td-001 0.15.0, bs-011 0.30.0, df-003 0.16.0.
+- Motivation: a reasoning model on an OpenAI-compatible chat profile spent
+  the whole 256-token cap of the query transform on its reasoning on every
+  question, and the default answer cap on some answers, so retrieval fell back
+  to the raw query and `ask` fell back to its extractive answer. A direct
+  probe showed that `reasoning_effort: none` gave the full answer within the
+  same cap, that `low` still reasoned past it, and that the accepted values
+  differ from server to server.
 
 ## 0.109.0: face detection
 

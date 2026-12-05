@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.109.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.110.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -764,6 +764,9 @@ model-derived. Its `meta_json` records:
   hex.
 * `max_input_chars`, `max_output_tokens`, `include_captions`: the values of
   the synopsis identity (§8.13.7).
+* `reasoning_effort`: the binding profile's `chat_reasoning_effort`
+  (§8.1.11), only when it is set; `reasoning_tokens`: its
+  `chat_reasoning_tokens` (§8.1.11), only when it is not `0`.
 * `content_hash`: the document content that the synopsis describes
   (§8.13.6); `input_sha256`: the input hash (§8.13.7).
 * `parts`: the number of parts, `1` for a document in one request (§8.13.3).
@@ -1001,7 +1004,7 @@ breadcrumb:
   * `embed_provider`, `embed_base_url`   # embed_base_url = normalized per §8.1.4; "" is a valid value (pre-existing indexes and non-meaningful/default endpoints)
   * `embed_text_model`, `embed_text_dim`
   * `embed_code_model`, `embed_code_dim`
-  * `embed_contextual`   # the contextual component of the embed identity (§8.1.4/§8.1.8): `off` when disabled/fallback-to-off, else `ctx:<hash>` over the canonical generator identity (provider+normalized endpoint, model, max_tokens, prompt_version, effective prompt). Absent on a pre-feature index ⇒ treated as `off`.
+  * `embed_contextual`   # the contextual component of the embed identity (§8.1.4/§8.1.8): `off` when disabled/fallback-to-off, else `ctx:<hash>` over the canonical generator identity (provider+normalized endpoint, model, max_tokens, prompt_version, effective prompt, the profile's `chat_reasoning_effort` when it is set and its `chat_reasoning_tokens` when it is not `0`, §8.1.11). Absent on a pre-feature index ⇒ treated as `off`.
   * `ocr_model`
   * `stt_provider`, `stt_model`
   * `chat_model`
@@ -2784,6 +2787,8 @@ A profile declares a `kind` (the adapter / wire protocol), a `base_url` (default
 * `elevenlabs` — STT/TTS.
 * `tei` — a self-hosted [Hugging Face Text Embeddings Inference](https://github.com/huggingface/text-embeddings-inference) server on its **native** surface: `POST /embed` (pooled, normalized embeddings), `POST /embed_all` (one vector per token, no pooling), `POST /tokenize` (token offsets) and `GET /info` (served model, pooling, maximum input length). It is the first kind that exposes **token-level embeddings**, so it is the first kind that can serve late chunking (8.1.9). Embed only. Credential-optional: a Bearer token is sent only when an `api_key` is configured. No shipped default `base_url` (§8.5): the operator declares the endpoint, and the normalized endpoint is always a non-empty component of the embed identity (8.1.4). **Transport.** Late chunking sends whole documents to this endpoint, so the §8.5 trust rule applies with force: a `tei` endpoint that is not loopback, link-local or private-network (RFC 1918 / RFC 4193) MUST use `https`; an `api_key` on a plain-`http` remote endpoint is `CONFIG_INVALID`. The Bearer token is sent only to the configured scheme and host, and never across a redirect that changes either (the adapter does not follow redirects, as no provider adapter does). A TEI server also exposes an OpenAI-compatible `/v1/embeddings`; a `kind: openai` profile pointed at it keeps working, but it cannot serve late chunking, because that surface returns pooled vectors only.
 
+A `kind: openai` profile MAY also declare the chat request keys `chat_reasoning_effort`, `chat_max_tokens` and `chat_reasoning_tokens` (8.1.11). With none of them set, a chat request is unchanged.
+
 Built-in profiles ship for common providers so operators typically only supply a credential.
 
 #### 8.1.2 Capability matrix (normative)
@@ -2857,6 +2862,7 @@ The value is the literal `on` when late chunking is enabled and `off` otherwise 
   * the generator **model**;
   * the generation **bound** `max_tokens` (a different cap can yield a different context);
   * the **`prompt_version`** (built-in template name) **and** the **effective prompt text** — an operator `prompt` override is folded in via its content, so an edited override re-embeds even without bumping `prompt_version` (a version tag alone cannot detect an edited override).
+  * the generator profile's **`chat_reasoning_effort`** (8.1.11), **only when it is set**, and then its **`chat_reasoning_tokens`** (8.1.11), **only when it is not `0`**. An unset key adds no field, so the token of a generator with neither key is the token of earlier versions and no corpus re-embeds on upgrade.
 
   Any change to these inputs changes `<hash>` and therefore re-embeds, rather than silently reusing vectors built from a different generator. The hash function is the corpus's standard content-hash (§7.6); the serialization MUST be deterministic (stable field order, explicit separators).
 
@@ -3020,7 +3026,9 @@ context + "\n\n" + chunk
 ```
 
 The context string is generated by the configured **chat** provider (8.1.3),
-bounded by a tight `max_tokens` (the context is one or two sentences).
+bounded by a tight `max_tokens` (the context is one or two sentences). The
+profile's reasoning allowance (`chat_reasoning_tokens`, 8.1.11) is added to
+that cap on the wire.
 
 **Citation faithfulness (INVARIANT).** The contextualized text is used **only**
 as embed (and optional BM25) input. The **persisted, displayed, and cited** chunk
@@ -3036,7 +3044,9 @@ dir2mcp #403). It is a transient embed-time transform, **not** a `rep_type` and
 is folded into the corpus-lifetime **embed identity** (§8.1.4) as the terminal
 `contextual` field — an `off`/`ctx:<hash>` token, where the hash covers **every**
 generator input that can change the context (provider + normalized endpoint,
-model, `max_tokens`, `prompt_version`, and the effective prompt text; §8.1.4).
+model, `max_tokens`, `prompt_version`, the effective prompt text, the
+profile's `chat_reasoning_effort` when it is set and its
+`chat_reasoning_tokens` when it is not `0`; §8.1.4, §8.1.11).
 Toggling the feature, or changing any of those generator inputs, MUST re-embed
 the corpus; a query-time identity mismatch MUST refuse to mix vector spaces
 (§8.1.4). BM25 text is **not** part of
@@ -3264,6 +3274,121 @@ runtime-swappable, like `chat`.
 does for `chat`. A deployment that must not send pixels out binds `vision` to a
 local endpoint (8.5), or leaves it off. Every step that uses it is off by
 default.
+
+#### 8.1.11 Chat request budget and reasoning effort (`kind: openai`, optional)
+
+New in 0.110.0. A reasoning model (a "thinking" model) can write reasoning
+before its answer. Behind an OpenAI-compatible endpoint, the server can return
+that reasoning in a separate message field (for example `reasoning` or
+`reasoning_content`), and the reasoning tokens count against the cap of the
+completion. When the reasoning uses the whole cap, the answer text is empty. A
+step with a short cap (for example the hypothetical document of a query
+transform) then fails on every call, and a long answer can fail too. Three
+optional profile keys let an operator run such a model: they set its reasoning
+effort, set the output budget, and give each completion room for the
+reasoning.
+
+**Keys.** A `kind: openai` profile (8.1.1) MAY declare:
+
+| Key | Default | Meaning |
+|---|---|---|
+| `chat_reasoning_effort` | unset | The reasoning effort of every `chat` completion of the profile. The daemon sends it as the request field `reasoning_effort`. Unset: the daemon does not send the field. |
+| `chat_max_tokens` | `4096` | The output budget of a `chat` completion that has no cap of its own (below). |
+| `chat_reasoning_tokens` | `0` | An allowance for the reasoning. The daemon adds it to the cap of every `chat` completion of the profile. |
+
+* **Scope.** The keys apply to the `chat` capability of the profile, that is to
+  every chat completion that a client of that profile sends, whichever step
+  sends it: the `ask` answer, a query transform, contextual retrieval (8.1.8),
+  a summary (§9.7), a translation (§8.6.2), and the synopsis (§8.13) when its
+  binding names the profile. They do not apply to `vision` (8.1.10). They have
+  no environment variable and no flag.
+* **The effort value is passed through.** Servers accept different values (for
+  example `none`, `low`, `high`, or a number), and a value that one server
+  accepts, another can refuse. The daemon does not enumerate the values. It
+  sends the configured value verbatim, as a JSON string. A value is a token of
+  1 to 32 characters from `A`-`Z`, `a`-`z`, `0`-`9`, `_` and `-`. A YAML
+  integer is accepted as its decimal string (`50` and `"50"` are the same
+  value).
+* **The cap of a completion.** A step that bounds its own answer has a
+  per-call cap (in the reference implementation, 256 tokens for the
+  hypothetical document of HyDE, 128 for a cross-lingual query variant,
+  `retrieval.contextual.max_tokens` for a context and
+  `media.synopsis.max_output_tokens` for a synopsis). Every other completion
+  (for example the `ask` answer) uses `chat_max_tokens`. The cap that the
+  daemon sends is that value plus `chat_reasoning_tokens`. `chat_max_tokens`
+  does not change a per-call cap. With the defaults every cap is the cap of
+  earlier versions, and with no key set a request is unchanged byte for byte.
+  Example: `chat_reasoning_tokens: 4096` gives a HyDE cap of 4352 and an `ask`
+  cap of 8192.
+* An operator SHOULD set `chat_reasoning_tokens` only for a model that
+  reasons. On a model that does not reason, the allowance lets an answer run
+  past the cap of its step.
+
+**Validation.** These configurations are `CONFIG_INVALID` at load. The message
+names the profile and the key:
+
+* one of the keys on a profile whose kind is not `openai`;
+* a `chat_reasoning_effort` that is set but empty or holds only white space,
+  that is not a token as above, or that is a YAML value other than a string or
+  an integer;
+* a `chat_max_tokens` less than `1`;
+* a `chat_reasoning_tokens` less than `0`.
+
+A YAML null is the same as an absent key.
+
+**A server that refuses the effort.** A server can answer HTTP 400 and name
+`reasoning_effort` as the parameter that it refuses (in a structured `param`
+field, or in a rejection phrase that the name follows). It can refuse the
+field (it does not know it) or the value (it does not accept that value for
+the model). Both are a refusal, and a refusal is not a failure of the call.
+The daemon sends the request once more without the field. It remembers the
+refusal for that endpoint, model and value for the rest of the process, so
+later completions with that value go without the field. A completion with
+another value (for example from another profile on the same endpoint and
+model) still sends its own value. The daemon logs one warning for each
+endpoint, model and value. The warning names the profile, the parameter and
+the value. It MUST NOT carry the error body, because a server can echo request
+content in it. A 400 that does not name the parameter stays a provider error
+of the chat path (§14.5).
+
+**The budget ran out before the answer.** A completion with an empty answer
+text and `finish_reason` `length` is a provider error, with the codes of the
+chat path (§14.5). It is not retryable, because the same request runs out
+again. Its message:
+
+* MUST say that the output budget ran out before any answer text;
+* MUST name the cap that the daemon sent;
+* MUST name `chat_reasoning_effort` and `chat_reasoning_tokens` as the
+  remedies;
+* SHOULD say so when the message of the response carries a reasoning field.
+
+The error and every log line MUST NOT carry the reasoning text.
+
+**Identity.** `chat_reasoning_effort` changes the text that a model writes, so
+it is a generator input. `chat_reasoning_tokens` changes the cap that the
+daemon sends, and the cap is a generator input too: on a model that writes
+less reasoning than the allowance, the answer can use the rest. Both keys join
+each identity that already names the cap of a chat completion: the
+context-generator identity of contextual retrieval (8.1.4, §8.6.7) and the
+synopsis identity (§8.13.7). Each joins as one more field, the effort only
+when it is set and the allowance only when it is not `0`. Thus an identity
+recorded before 0.110.0, and the identity of a profile with neither key, stay
+equal: no corpus re-embeds and no synopsis is requested again on upgrade. An
+identity that names no cap (the derivation identity `{capability, provider,
+model, version, language}` of §8.6.7, the summary generator identity) does not
+name these keys either. The identity records the configured effort, also when
+the server refused it.
+
+`chat_max_tokens` is not part of any identity. It applies only to a completion
+that has no cap of its own, and no identity that names a cap covers such a
+completion.
+
+**Operator guidance (non-normative).** For a thinking model behind an
+OpenAI-compatible endpoint, first find the effort values that the server
+accepts. When one of them turns the reasoning off (often `none`), set it: the
+caps then hold as before. When the server can only reduce the reasoning (for
+example `low`), set that effort and an allowance, for example
+`chat_reasoning_tokens: 4096`.
 
 ### 8.2 STT providers
 
@@ -4369,9 +4494,12 @@ stable across re-indexing.
   re-scans. Its cache key is **(chunk content, parent-document snapshot,
   context-generator identity)**, where:
   * the **context-generator identity** covers every input that can change the
-    context — `{provider (+ normalized endpoint), model, max_tokens,
-    prompt_version, effective prompt}` — canonically serialized and hashed (the
-    same `ctx:<hash>` token folded into the embed identity, §8.1.4); and
+    context: `{provider (+ normalized endpoint), model, max_tokens,
+    prompt_version, effective prompt}`, the profile's
+    `chat_reasoning_effort` when it is set and its `chat_reasoning_tokens`
+    when it is not `0` (§8.1.11). These are canonically
+    serialized and hashed (the same `ctx:<hash>` token folded into the embed
+    identity, §8.1.4); and
   * the **parent-document content-hash** is part of the key, **not** only the
     chunk's own bytes: the context is *document-aware*, so a title edit or a
     change to a neighbouring section alters the context even when the chunk's own
@@ -6671,7 +6799,8 @@ A request is one user turn with the prompt text, one empty line and the input,
 and no conversation history. The answer is the text of the first answer, as for
 `chat`. The daemon SHOULD ask for a deterministic answer (temperature `0`) when
 the provider supports it, and it sets the largest answer to
-`media.synopsis.max_output_tokens`.
+`media.synopsis.max_output_tokens`. The cap that it sends is that value plus
+the profile's reasoning allowance (`chat_reasoning_tokens`, §8.1.11).
 
 The prompt is `media.synopsis.prompt`, unchanged. The default prompt is:
 
@@ -6886,7 +7015,10 @@ The **synopsis identity** is:
 * the SHA-256 of `media.synopsis.prompt` and the SHA-256 of
   `media.synopsis.final_prompt`;
 * `media.synopsis.max_input_chars`, `media.synopsis.max_output_tokens` and
-  `media.synopsis.include_captions`.
+  `media.synopsis.include_captions`;
+* the binding profile's `chat_reasoning_effort` (§8.1.11), only when it is
+  set, and its `chat_reasoning_tokens` (§8.1.11), only when it is not `0`. An
+  unset key adds no field, so an identity recorded before 0.110.0 stays equal.
 
 All of these are known from the configuration, so the daemon compares the
 configured identity with the stored one when it plans the step.
@@ -9834,6 +9966,11 @@ providers:
   local:
     kind: openai
     base_url: http://localhost:11434/v1    # Ollama / vLLM / LM Studio
+    # Optional chat request keys for a reasoning ("thinking") model, kind: openai
+    # only (8.1.11). With none set, a chat request is unchanged.
+    # chat_reasoning_effort: none          # sent as reasoning_effort, verbatim; unset = not sent
+    # chat_max_tokens: 4096                # budget of a chat completion with no cap of its own
+    # chat_reasoning_tokens: 0             # added to the cap of every chat completion
   tei:                                     # self-hosted TEI on its native surface
     kind: tei                              #   (8.1.1); the only kind that can
     base_url: ${TEI_BASE_URL}              #   serve late chunking (8.1.9)
