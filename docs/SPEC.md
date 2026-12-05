@@ -765,7 +765,8 @@ model-derived. Its `meta_json` records:
 * `max_input_chars`, `max_output_tokens`, `include_captions`: the values of
   the synopsis identity (§8.13.7).
 * `reasoning_effort`: the binding profile's `chat_reasoning_effort`
-  (§8.1.11), only when it is set.
+  (§8.1.11), only when it is set; `reasoning_tokens`: its
+  `chat_reasoning_tokens` (§8.1.11), only when it is not `0`.
 * `content_hash`: the document content that the synopsis describes
   (§8.13.6); `input_sha256`: the input hash (§8.13.7).
 * `parts`: the number of parts, `1` for a document in one request (§8.13.3).
@@ -1003,7 +1004,7 @@ breadcrumb:
   * `embed_provider`, `embed_base_url`   # embed_base_url = normalized per §8.1.4; "" is a valid value (pre-existing indexes and non-meaningful/default endpoints)
   * `embed_text_model`, `embed_text_dim`
   * `embed_code_model`, `embed_code_dim`
-  * `embed_contextual`   # the contextual component of the embed identity (§8.1.4/§8.1.8): `off` when disabled/fallback-to-off, else `ctx:<hash>` over the canonical generator identity (provider+normalized endpoint, model, max_tokens, prompt_version, effective prompt, and the profile's `chat_reasoning_effort` when it is set, §8.1.11). Absent on a pre-feature index ⇒ treated as `off`.
+  * `embed_contextual`   # the contextual component of the embed identity (§8.1.4/§8.1.8): `off` when disabled/fallback-to-off, else `ctx:<hash>` over the canonical generator identity (provider+normalized endpoint, model, max_tokens, prompt_version, effective prompt, the profile's `chat_reasoning_effort` when it is set and its `chat_reasoning_tokens` when it is not `0`, §8.1.11). Absent on a pre-feature index ⇒ treated as `off`.
   * `ocr_model`
   * `stt_provider`, `stt_model`
   * `chat_model`
@@ -2861,7 +2862,7 @@ The value is the literal `on` when late chunking is enabled and `off` otherwise 
   * the generator **model**;
   * the generation **bound** `max_tokens` (a different cap can yield a different context);
   * the **`prompt_version`** (built-in template name) **and** the **effective prompt text** — an operator `prompt` override is folded in via its content, so an edited override re-embeds even without bumping `prompt_version` (a version tag alone cannot detect an edited override).
-  * the generator profile's **`chat_reasoning_effort`** (8.1.11), **only when it is set**. An unset effort adds no field, so the token of a generator with no effort is the token of earlier versions and no corpus re-embeds on upgrade.
+  * the generator profile's **`chat_reasoning_effort`** (8.1.11), **only when it is set**, and then its **`chat_reasoning_tokens`** (8.1.11), **only when it is not `0`**. An unset key adds no field, so the token of a generator with neither key is the token of earlier versions and no corpus re-embeds on upgrade.
 
   Any change to these inputs changes `<hash>` and therefore re-embeds, rather than silently reusing vectors built from a different generator. The hash function is the corpus's standard content-hash (§7.6); the serialization MUST be deterministic (stable field order, explicit separators).
 
@@ -3043,8 +3044,9 @@ dir2mcp #403). It is a transient embed-time transform, **not** a `rep_type` and
 is folded into the corpus-lifetime **embed identity** (§8.1.4) as the terminal
 `contextual` field — an `off`/`ctx:<hash>` token, where the hash covers **every**
 generator input that can change the context (provider + normalized endpoint,
-model, `max_tokens`, `prompt_version`, the effective prompt text, and the
-profile's `chat_reasoning_effort` when it is set; §8.1.4, §8.1.11).
+model, `max_tokens`, `prompt_version`, the effective prompt text, the
+profile's `chat_reasoning_effort` when it is set and its
+`chat_reasoning_tokens` when it is not `0`; §8.1.4, §8.1.11).
 Toggling the feature, or changing any of those generator inputs, MUST re-embed
 the corpus; a query-time identity mismatch MUST refuse to mix vector spaces
 (§8.1.4). BM25 text is **not** part of
@@ -3334,16 +3336,20 @@ names the profile and the key:
 
 A YAML null is the same as an absent key.
 
-**A server that refuses the effort.** A server that does not know the field
-can answer HTTP 400 and name `reasoning_effort` as the parameter that it
-refuses (in a structured `param` field, or in a rejection phrase that the name
-follows). This is not a failure of the call. The daemon sends the request once
-more without the field. It remembers the refusal for that endpoint and model
-for the rest of the process, so later completions go without the field, and it
-logs one warning that names the profile and the parameter. The warning MUST
-NOT carry the error body, because a server can echo request content in it. A
-400 that does not name the parameter stays a provider error of the chat path
-(§14.5).
+**A server that refuses the effort.** A server can answer HTTP 400 and name
+`reasoning_effort` as the parameter that it refuses (in a structured `param`
+field, or in a rejection phrase that the name follows). It can refuse the
+field (it does not know it) or the value (it does not accept that value for
+the model). Both are a refusal, and a refusal is not a failure of the call.
+The daemon sends the request once more without the field. It remembers the
+refusal for that endpoint, model and value for the rest of the process, so
+later completions with that value go without the field. A completion with
+another value (for example from another profile on the same endpoint and
+model) still sends its own value. The daemon logs one warning for each
+endpoint, model and value. The warning names the profile, the parameter and
+the value. It MUST NOT carry the error body, because a server can echo request
+content in it. A 400 that does not name the parameter stays a provider error
+of the chat path (§14.5).
 
 **The budget ran out before the answer.** A completion with an empty answer
 text and `finish_reason` `length` is a provider error, with the codes of the
@@ -3359,20 +3365,23 @@ again. Its message:
 The error and every log line MUST NOT carry the reasoning text.
 
 **Identity.** `chat_reasoning_effort` changes the text that a model writes, so
-it is a generator input. It joins each identity that already names the cap of
-a chat completion: the context-generator identity of contextual retrieval
-(8.1.4, §8.6.7) and the synopsis identity (§8.13.7). It joins as one more field
-only when it is set. Thus an identity recorded before 0.110.0, and the identity
-of a profile with no effort, stay equal: no corpus re-embeds and no synopsis is
-requested again on upgrade. An identity that names no cap (the derivation
-identity `{capability, provider, model, version, language}` of §8.6.7, the
-summary generator identity) does not name the effort either. The identity
-records the configured value, also when the server refused it.
+it is a generator input. `chat_reasoning_tokens` changes the cap that the
+daemon sends, and the cap is a generator input too: on a model that writes
+less reasoning than the allowance, the answer can use the rest. Both keys join
+each identity that already names the cap of a chat completion: the
+context-generator identity of contextual retrieval (8.1.4, §8.6.7) and the
+synopsis identity (§8.13.7). Each joins as one more field, the effort only
+when it is set and the allowance only when it is not `0`. Thus an identity
+recorded before 0.110.0, and the identity of a profile with neither key, stay
+equal: no corpus re-embeds and no synopsis is requested again on upgrade. An
+identity that names no cap (the derivation identity `{capability, provider,
+model, version, language}` of §8.6.7, the summary generator identity) does not
+name these keys either. The identity records the configured effort, also when
+the server refused it.
 
-`chat_max_tokens` and `chat_reasoning_tokens` are not part of any identity.
-The allowance gives the model room to reason; it does not change what the step
-asks for. An identity names the configured cap of its step (for example
-`retrieval.contextual.max_tokens`), not that cap plus the allowance.
+`chat_max_tokens` is not part of any identity. It applies only to a completion
+that has no cap of its own, and no identity that names a cap covers such a
+completion.
 
 **Operator guidance (non-normative).** For a thinking model behind an
 OpenAI-compatible endpoint, first find the effort values that the server
@@ -4486,8 +4495,9 @@ stable across re-indexing.
   context-generator identity)**, where:
   * the **context-generator identity** covers every input that can change the
     context: `{provider (+ normalized endpoint), model, max_tokens,
-    prompt_version, effective prompt}`, and the profile's
-    `chat_reasoning_effort` when it is set (§8.1.11). These are canonically
+    prompt_version, effective prompt}`, the profile's
+    `chat_reasoning_effort` when it is set and its `chat_reasoning_tokens`
+    when it is not `0` (§8.1.11). These are canonically
     serialized and hashed (the same `ctx:<hash>` token folded into the embed
     identity, §8.1.4); and
   * the **parent-document content-hash** is part of the key, **not** only the
@@ -7007,8 +7017,8 @@ The **synopsis identity** is:
 * `media.synopsis.max_input_chars`, `media.synopsis.max_output_tokens` and
   `media.synopsis.include_captions`;
 * the binding profile's `chat_reasoning_effort` (§8.1.11), only when it is
-  set. An unset effort adds no field, so an identity recorded before 0.110.0
-  stays equal. `chat_reasoning_tokens` is not part of the identity.
+  set, and its `chat_reasoning_tokens` (§8.1.11), only when it is not `0`. An
+  unset key adds no field, so an identity recorded before 0.110.0 stays equal.
 
 All of these are known from the configuration, so the daemon compares the
 configured identity with the stored one when it plans the step.

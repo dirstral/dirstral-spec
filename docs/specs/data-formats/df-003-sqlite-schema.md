@@ -276,8 +276,9 @@ bounding box and **SHOULD** carry the section breadcrumb:
 - `embed_contextual` — the `contextual` component of the embed identity (SPEC
   §8.1.4 / §8.1.8): `off` when contextual retrieval is disabled or falls open to
   off, else `ctx:<hash>` over the canonical generator identity (provider +
-  normalized endpoint, model, max_tokens, prompt_version, effective prompt, and
-  the profile's `chat_reasoning_effort` when it is set, td-001 §8.1.11).
+  normalized endpoint, model, max_tokens, prompt_version, effective prompt, the
+  profile's `chat_reasoning_effort` when it is set and its
+  `chat_reasoning_tokens` when it is not `0`, td-001 §8.1.11).
   Absent on a pre-feature index ⇒ treated as `off`.
 - `ocr_model`
 - `stt_provider`, `stt_model`
@@ -316,7 +317,7 @@ and behaves exactly as before.
 
 ## Changelog
 
-- **0.16.0**: mirrors spec 0.110.0: the `embed_contextual` `settings` key (§5.5) hashes the generator profile's `chat_reasoning_effort` too, only when it is set (td-001 §8.1.11), so a recorded value with no effort is unchanged. The `synopsis` `meta_json` (SPEC.md §5.2) gains `reasoning_effort`, only when it is set. No schema change; no `user_version` bump.
+- **0.16.0**: mirrors spec 0.110.0: the `embed_contextual` `settings` key (§5.5) hashes the generator profile's `chat_reasoning_effort` too, only when it is set, and its `chat_reasoning_tokens`, only when it is not `0` (td-001 §8.1.11), so a recorded value with neither key is unchanged. The `synopsis` `meta_json` (SPEC.md §5.2) gains `reasoning_effort`, only when it is set, and `reasoning_tokens`, only when it is not `0`. No schema change; no `user_version` bump.
 - **0.15.0**: mirrors spec 0.109.0: the additive tables `media_faces` (`doc_id` as the key, `content_hash`, `request_hash`, `engine_json`, `response` in the normalized form, `rules_json`, `created_unix`, optional `failed_unix`; one row per document) and `media_shot_faces` (`doc_id`, `start_ms`, `end_ms`, `frames`, `face_frames`, `face_count`, `face_frame_share`, `largest_face_share`; unique per document and shot start), SPEC.md §5.11 and §8.14. No column holds a face embedding, an identity or an inferred attribute. Not searched; no new `rep_type`; no `user_version` bump.
 - **0.14.0**: mirrors spec 0.108.0: the `synopsis` `rep_type` and its `meta_json` (SPEC.md §5.2, §8.13), and the additive table `media_synopses` (`doc_id`, `content_hash`, `identity_hash`, `input_hash`, `request_index`, `parts`, `answer`, `created_unix`; unique per document, content, identity, input and request index; a failed request has no row), SPEC.md §5.10. The table is not searched; no `user_version` bump.
 - **0.13.0**: mirrors spec 0.106.0: the `onscreen_text` `rep_type` and its `meta_json` (SPEC.md §5.2, §8.12), and the additive table `media_onscreen_text` (`doc_id` as the key, `content_hash`, `request_hash`, `engine_json`, `response`, `created_unix`, optional `failed_unix`; one row per document), SPEC.md §5.9. The table is not searched; no `user_version` bump.

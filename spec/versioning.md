@@ -82,19 +82,22 @@ no recorded identity changes.
     every `chat` completion of the profile, the per-call caps included.
   - Validation: a key on another kind, an empty or malformed effort, a
     `chat_max_tokens` below 1 and a negative allowance are `CONFIG_INVALID`.
-  - A 400 that names `reasoning_effort` as the refused parameter gets one
-    retry without it; the refusal is remembered for that endpoint and model,
-    with one warning that names the profile and the parameter.
+  - A 400 that names `reasoning_effort` as the refused parameter (the field
+    or its value) gets one retry without it; the refusal is remembered for
+    that endpoint, model and value, with one warning that names the profile,
+    the parameter and the value.
   - An empty answer with `finish_reason` `length` stays a provider error of
     the chat path, but its message names the cap that was sent and the two
     remedies, and never the reasoning text.
-  - Identity: the effort joins the identities that already name a cap (the
+  - Identity: the effort (only when it is set) and the allowance (only when
+    it is not `0`) join the identities that already name a cap (the
     contextual generator token of §8.1.4 and the synopsis identity of
-    §8.13.7), only when it is set. The budgets join no identity.
+    §8.13.7). `chat_max_tokens` joins no identity.
 - §8.1.1 names the keys. §8.1.4, §8.1.8, §8.6.7 and §5.5: the contextual
-  generator identity covers the effort when set. §8.13.4 and §8.13.7: the
-  synopsis cap adds the allowance, and the synopsis identity and its
-  `meta_json` (§5.2) carry the effort when set. §16.2 lists the keys.
+  generator identity covers the effort when set and the allowance when not
+  `0`. §8.13.4 and §8.13.7: the synopsis cap adds the allowance, and the
+  synopsis identity and its `meta_json` (§5.2) carry the effort when set and
+  the allowance when not `0`. §16.2 lists the keys.
 - Mirrors: td-001 0.15.0, bs-011 0.30.0, df-003 0.16.0.
 - Motivation: a reasoning model on an OpenAI-compatible chat profile spent
   the whole 256-token cap of the query transform on its reasoning on every
