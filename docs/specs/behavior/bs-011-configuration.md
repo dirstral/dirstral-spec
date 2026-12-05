@@ -1,7 +1,7 @@
 # bs-011: Configuration (single file)
 
 - **ID:** bs-011
-- **Version:** 0.29.0
+- **Version:** 0.30.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -87,6 +87,11 @@ providers:
   local:
     kind: openai
     base_url: http://localhost:11434/v1    # Ollama / vLLM / LM Studio
+    # Optional chat request keys for a reasoning ("thinking") model, kind: openai
+    # only (td-001 §8.1.11). With none set, a chat request is unchanged.
+    # chat_reasoning_effort: none          # sent as reasoning_effort, verbatim; unset = not sent
+    # chat_max_tokens: 4096                # budget of a chat completion with no cap of its own
+    # chat_reasoning_tokens: 0             # added to the cap of every chat completion
 
 # Per-capability bindings. `provider` unset => auto-select the first
 # credentialed profile that can serve the capability (td-001).
@@ -490,6 +495,7 @@ security:
 
 ## Changelog
 
+- **0.30.0**: mirrors spec 0.110.0 (SPEC.md §8.1.11, §16.2): the template lists the optional `kind: openai` profile keys `chat_reasoning_effort` (unset, not sent), `chat_max_tokens` (`4096`) and `chat_reasoning_tokens` (`0`), commented out on the `local` profile.
 - **0.29.0**: mirrors spec 0.109.0 (SPEC.md §8.14.1, §16.2): the template lists the `media.faces` block (`engine` `off` by default, `base_url`, `image_height` `720`, `min_score` `0.6`, `min_face_px` `24`, `max_faces_per_frame` `32`, `timeout` `10m`, `timeout_per_media_second` `1.0`).
 - **0.28.0**: mirrors spec 0.108.0 (SPEC.md §8.13.1, §16.2): the template lists the `model.synopsis` block (`provider`, `model`; unset means the `chat` binding) and the `media.synopsis` block (`enabled` `false` by default, `prompt` and `final_prompt` unset for the default prompts, `max_input_chars` `200000`, `max_output_tokens` `4096`, `include_captions` `false`).
 - **0.27.0**: mirrors spec 0.107.0 (bs-009 0.4.0; SPEC.md §16.2): the template lists
