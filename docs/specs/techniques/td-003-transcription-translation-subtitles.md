@@ -1,7 +1,7 @@
 # td-003: Transcription, translation & subtitles
 
 - **ID:** td-003
-- **Version:** 0.18.0
+- **Version:** 0.19.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -294,6 +294,18 @@ df-003 SQLite schema; the timed provenance coordinate is the df-005 `Span`
   cached transcript triggers re-ingest; `--force` overrides the gate.
 * **Multiple sidecars** for one media file (e.g. `clip.en.vtt`, `clip.fr.vtt`)
   produce **per-language transcripts** (§8.6.2 keying).
+* **A sidecar transcript lasts only as long as its sidecar** (new in 0.111.0).
+  A removed sidecar changes the item's `content_hash` (bs-002 §7.6), so the next
+  scan derives the item's transcript again. When that scan finds no sidecar that
+  yields a transcript for a language (the file was removed or renamed, or it no
+  longer parses), the transcript that an earlier scan ingested from a sidecar
+  for that language MUST be retired with its chunks. The summaries derived from
+  it (§8.6.7) MUST be retired with it. This applies whatever the scan produces
+  instead: an STT transcript, the transcript of another language's sidecar, or
+  no transcript, when the item is then recorded as `no_speech` (§8.6.6). A
+  sidecar that is still present and still yields the transcript of that
+  language keeps it. Without this rule, the cues of a deleted sidecar stayed
+  searchable, also on an item recorded as having no speech.
 
 ### 8.6.5 Variant / multi-rendition selection
 

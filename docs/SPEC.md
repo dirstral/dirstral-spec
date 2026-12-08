@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.110.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.111.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -4368,6 +4368,18 @@ stable across re-indexing.
   transcript triggers re-ingest; `--force` overrides the gate.
 * **Multiple sidecars** for one media file (e.g. `clip.en.vtt`, `clip.fr.vtt`)
   produce **per-language transcripts** (§8.6.2 keying).
+* **A sidecar transcript lasts only as long as its sidecar** (new in 0.111.0).
+  A removed sidecar changes the item's `content_hash` (§7.6), so the next scan
+  derives the item's transcript again. When that scan finds no sidecar that
+  yields a transcript for a language (the file was removed or renamed, or it no
+  longer parses), the transcript that an earlier scan ingested from a sidecar
+  for that language MUST be retired with its chunks. The summaries derived from
+  it (§8.6.7) MUST be retired with it. This applies whatever the scan produces
+  instead: an STT transcript, the transcript of another language's sidecar, or
+  no transcript, when the item is then recorded as `no_speech` (§8.6.6). A
+  sidecar that is still present and still yields the transcript of that
+  language keeps it. Without this rule, the cues of a deleted sidecar stayed
+  searchable, also on an item recorded as having no speech.
 
 #### 8.6.5 Variant / multi-rendition selection
 
