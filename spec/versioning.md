@@ -73,7 +73,8 @@ schema changes.
   sidecar for that language is retired with its chunks, and so are the
   summaries derived from it. This applies whatever the scan produces instead:
   an STT transcript, another language's sidecar transcript, or no transcript
-  (`no_speech`, §8.6.6). Before, only `--force` retired a sidecar transcript, so
+  (`no_speech`, §8.6.6). With sidecar ingestion switched off the rule does not
+  apply. Before, only `--force` retired a sidecar transcript, so
   a deleted sidecar's cues stayed searchable, also on an item recorded as
   having no speech.
 - Mirrors: td-003 0.19.0.

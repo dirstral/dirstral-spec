@@ -304,8 +304,10 @@ df-003 SQLite schema; the timed provenance coordinate is the df-005 `Span`
   instead: an STT transcript, the transcript of another language's sidecar, or
   no transcript, when the item is then recorded as `no_speech` (§8.6.6). A
   sidecar that is still present and still yields the transcript of that
-  language keeps it. Without this rule, the cues of a deleted sidecar stayed
-  searchable, also on an item recorded as having no speech.
+  language keeps it. With sidecar ingestion switched off, the scan does not
+  look for sidecars, and this rule does not apply. Without this rule, the cues
+  of a deleted sidecar stayed searchable, also on an item recorded as having no
+  speech.
 
 ### 8.6.5 Variant / multi-rendition selection
 
