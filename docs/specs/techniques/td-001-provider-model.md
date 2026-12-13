@@ -1,7 +1,7 @@
 # td-001: Provider model & capability activation
 
 - **ID:** td-001
-- **Version:** 0.15.0
+- **Version:** 0.16.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -695,6 +695,16 @@ Spec 0.82.0 adds rules for when a route-fallback transcript is decoded again
 (`media.stt.route_retry_after`, `route_fallback_at`, `route_fallback_by`). See
 SPEC.md §8.2.4, the authoritative text.
 
+Spec 0.112.0 adds `decoded_by` to the transcript `meta_json`: `<profile>|<model>`,
+the STT profile and model that decoded the text. A machine STT transcript
+records it when one profile decoded the whole transcript, with or without a
+route.
+Under `window` it is recorded only when every `coverage.languages` entry names
+the same `route`. `provider` and `model` keep their meaning (the active STT
+identity), and `decoded_by` is not part of the derivation identity. A reader
+that names the engine of a transcript uses `decoded_by` first. See SPEC.md
+§8.2.4, the authoritative text.
+
 Spec 0.99.0: a no-speech result (§8.2) from the language identifier that
 reports no language is no signal, under `item` and under `window` (SPEC.md
 §8.2.3, §8.2.4). An identifier response with empty text that reports a language
@@ -835,6 +845,7 @@ it MUST NOT make ingestion fail.
 
 ## Changelog
 
+- **0.16.0**: mirrors spec 0.112.0: §8.2.4 a pointer to the `decoded_by` transcript field (the STT profile and model that decoded the text; not part of the identity; readers use it before `provider`/`model`).
 - **0.15.0**: mirrors spec 0.110.0: §8.1.11 (new) the optional `kind: openai` chat request keys `chat_reasoning_effort` (passed through as `reasoning_effort`; unset = not sent), `chat_max_tokens` (default `4096`, the budget of a completion with no cap of its own) and `chat_reasoning_tokens` (default `0`, added to every cap); validation, a server refusal of the field or its value (one retry without it, remembered for the endpoint, model and value, one warning), the clear error for an answer budget that ran out, and the identity rule (the effort when set and the allowance when not `0` join the contextual and synopsis identities; `chat_max_tokens` joins none). §8.1.1 names the keys. §8.1.4: the contextual generator token covers the effort when set and the allowance when not `0`.
 - **0.14.0**: mirrors spec 0.105.0: §8.1.10 names shot captions (SPEC.md §8.11) as the first step that uses `vision`. No change to the capability.
 - **0.13.0**: mirrors spec 0.104.0: §8.1.2 gains the `vision` column (footnote ⁴: `kind: openai` vision is endpoint- and model-dependent); §8.1.10 (new) image input: an explicit binding only (never auto-selected), inline base64 request shapes per kind, the request bound, errors, identity and privacy.
