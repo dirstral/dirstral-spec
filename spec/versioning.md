@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.110.0`
+**Current spec version:** `0.112.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -61,6 +61,37 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Error `data` envelope (`{"code": ..., "retryable": ...}`) was not documented
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
+
+## 0.112.0: a transcript names the profile that decoded it (`decoded_by`)
+
+One new optional transcript field (`MINOR` per the pre-1.0 policy). No
+derivation identity changes, so no transcript is decoded again on upgrade. The
+number follows `0.111.0`, which spec PR #161 (a sidecar transcript lasts only as
+long as its sidecar) holds.
+
+- §8.2.4: a machine STT transcript (`source: stt`) MUST record `decoded_by`,
+  `<profile>|<model>`, when one profile decoded all of its text, whether or not
+  a route applied. Under `item` that is always true (default profile, route
+  candidate, or the default profile after a fallback, where it equals
+  `route_fallback_by`). Under `window` it is recorded only when every
+  `coverage.languages` entry names the same `route`; the entries do not gain it.
+  A retry or re-derivation that changes the text sets it again or removes it.
+  A sidecar or a translated transcript does not record it.
+- §8.2.4: `decoded_by` MUST NOT join the derivation identity. It is persisted
+  and restored with the cached text. A transcript is never re-derived only to
+  write it; an implementation MAY add it to a cached transcript when the record
+  names the profile and model exactly.
+- §8.2.4: a reader that names the engine of a transcript MUST use `decoded_by`
+  when present. Absent means no assertion; the reader then uses the per-range
+  `route` (`window`), the pair (`route`, `language_routes`), or `provider` and
+  `model`, in that order.
+- `provider` and `model` keep their §8.6.7 meaning (the active STT identity).
+- §5.2 lists the field; §8.6.7 gains a pointer bullet.
+- Mirrors: df-003 0.17.0, td-001 0.16.0.
+- Motivation: dir2mcp#1165. A Russian video routed to `gigaam` was decoded by
+  `gigaam-v3`, but its transcript named `whisper` / `large-v3` in `provider`
+  and `model`, so a reader of those fields showed the wrong engine.
+- `spec/tools/schemas/*` and `spec/errors/taxonomy.md` unchanged.
 
 ## 0.110.0: chat request budget and reasoning effort
 
