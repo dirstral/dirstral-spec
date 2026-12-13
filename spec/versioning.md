@@ -74,8 +74,8 @@ long as its sidecar) holds.
   not a route applied. Under `item` that is always true (default profile, route
   candidate, or the default profile after a fallback, where it equals
   `route_fallback_by`). Under `window` it is recorded only when every
-  `coverage.languages` entry names the same `route` (a no-speech range
-  included); the entries do not gain it.
+  `coverage.languages` entry names the same `route` (a no-speech range counts,
+  a refused range does not); the entries do not gain it.
   A retry or re-derivation that changes the text sets it again or removes it.
   A sidecar or a translated transcript does not record it.
 - §8.2.4: `decoded_by` MUST NOT join the derivation identity. It is persisted

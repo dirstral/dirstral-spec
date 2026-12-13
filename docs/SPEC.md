@@ -3980,15 +3980,18 @@ language list and no model ship, and every model choice stays the operator's.
     `route_fallback_by`.
   * **Under `window`.** Each `coverage.languages` entry already records the
     profile of its range as `route` (§8.2.2). One profile decoded the whole
-    transcript only when every entry names the same `route`; an entry for a
-    no-speech range counts too, because its profile decoded that range. So
-    the transcript records `decoded_by` only in that case. When the entries
-    name different profiles, the transcript does not record `decoded_by`, and
-    a reader names the engine of each range from its `route`. `decoded_by` is not added to the `coverage.languages` entries.
+    transcript only when every entry names the same `route`, and the
+    transcript records `decoded_by` only in that case. An entry for a
+    no-speech range counts, because its profile decoded that range. A refused
+    range (`coverage.refused`) does not count, because the transcript keeps
+    no text from it. When the entries name different profiles, the
+    transcript does not record `decoded_by`, and a reader names the engine of
+    each range from its `route`. `decoded_by` is not added to the
+    `coverage.languages` entries.
   * **It follows each decode.** A retry or a re-derivation that decodes any
-    part of the transcript sets `decoded_by` again: it names the profile that now decoded the whole
-    transcript, or it is removed when the `window` entries now name different
-    profiles.
+    part of the transcript sets `decoded_by` again: it names the profile that
+    now decoded the whole transcript, or it is removed when the `window`
+    entries now name different profiles.
   * **Not recorded.** A sidecar transcript (§8.6.4) is not model-derived and
     does not record it. A translated transcript does not record it:
     `translate_provider` and `translate_model` name its producer (§5.2).
