@@ -82,7 +82,7 @@ optional `model_version` (part of the derivation identity, td-003), `timestamps`
 `words` (per-word timing captured), optional `language` (source language),
 optional `source` (`stt` | `sidecar`), optional `decoded_by`
 (`<profile>|<model>`, the STT profile and model that decoded the text, recorded
-on a machine STT transcript when one profile decoded all of its text; a reader
+on a machine STT transcript when one profile decoded the whole transcript; a reader
 that names the engine uses it before `provider`/`model`; not part of the
 derivation identity; absent = no assertion; SPEC.md §8.2.4), optional
 `duration_ms`, conditional

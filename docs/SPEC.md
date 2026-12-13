@@ -658,8 +658,8 @@ deterministic from the representation (§8.1.9 "Persisted inputs").
   (§8.6.7).
 * `decoded_by`: optional (0.112.0): `<profile>|<model>`, the STT profile and
   model that decoded the text (§8.2.4). A machine STT transcript records it
-  when one profile decoded all of its text, whether or not a language route
-  applied. A reader that names the engine of the transcript MUST use it
+  when one profile decoded the whole transcript, whether or not a language
+  route applied. A reader that names the engine of the transcript MUST use it
   before `provider` and `model`, which keep their meaning (the active STT
   identity). It is not part of the derivation identity (§8.6.7). Absent means
   **no assertion**.
@@ -3971,22 +3971,23 @@ language list and no model ship, and every model choice stays the operator's.
     uses for a candidate and `route_fallback_by` uses for the fallback
     producer.
   * **When it is recorded.** A machine STT transcript (`source: stt`, §5.2)
-    MUST record `decoded_by` when one profile decoded all of its text. This
-    applies whether or not a route is configured, so a reader never has to
+    MUST record `decoded_by` when one profile decoded the whole transcript.
+    This applies whether or not a route is configured, so a reader never has to
     know whether a route applied. Under `item` one profile always decodes the
     item: the default profile when no route applies, the route candidate (an
     operator pin, §8.2.1, or the identifier report, above), or the default
     profile after a fallback. After a fallback `decoded_by` equals
     `route_fallback_by`.
   * **Under `window`.** Each `coverage.languages` entry already records the
-    profile of its range as `route` (§8.2.2). The transcript records
-    `decoded_by` only when every entry names the same `route`. When the
-    entries name different profiles, the transcript does not record
-    `decoded_by`, and a reader names the engine of each range from its
-    `route`. `decoded_by` is not added to the `coverage.languages` entries.
-  * **It follows the text.** A retry or a re-derivation that changes the text
-    sets `decoded_by` again: it names the profile that now decoded all of the
-    text, or it is removed when the `window` entries now name different
+    profile of its range as `route` (§8.2.2). One profile decoded the whole
+    transcript only when every entry names the same `route`; an entry for a
+    no-speech range counts too, because its profile decoded that range. So
+    the transcript records `decoded_by` only in that case. When the entries
+    name different profiles, the transcript does not record `decoded_by`, and
+    a reader names the engine of each range from its `route`. `decoded_by` is not added to the `coverage.languages` entries.
+  * **It follows each decode.** A retry or a re-derivation that decodes any
+    part of the transcript sets `decoded_by` again: it names the profile that now decoded the whole
+    transcript, or it is removed when the `window` entries now name different
     profiles.
   * **Not recorded.** A sidecar transcript (§8.6.4) is not model-derived and
     does not record it. A translated transcript does not record it:
@@ -3996,12 +3997,12 @@ language list and no model ship, and every model choice stays the operator's.
     binding, the candidate lists and their models, which select the profile,
     are already in the identity (§8.2.3, above). A transcript is not stale
     because `decoded_by` is absent or differs from the current configuration,
-    and an implementation MUST NOT
-    re-derive a transcript only to write it. It MUST be persisted with the
-    cached text and restored on a cache hit, as `route_fallback_by` is. An
-    implementation MAY add it to a cached transcript that does not record it
-    when the record names the profile and model exactly (for example `route`
-    together with `language_routes`), and MUST NOT guess it otherwise.
+    and an implementation MUST NOT re-derive a transcript only to write it.
+    It MUST be persisted with the cached text and restored on a cache hit, as
+    `route_fallback_by` is. An implementation MAY add it to a cached transcript that does not record it
+    when the record names the profile and model exactly (for example
+    `route_fallback_by` on an `item` fallback result, or `route` together with
+    `language_routes`), and MUST NOT guess it otherwise.
   * **`provider` and `model` are unchanged.** They keep their §8.6.7 meaning,
     the active STT identity, on every transcript. If they named the decoding
     profile, every routed transcript would differ from the active identity,
@@ -4011,11 +4012,15 @@ language list and no model ship, and every model choice stays the operator's.
     assertion** (§5.2): a transcript recorded before 0.112.0, a sidecar, or a
     `window` transcript whose ranges name different profiles. With no
     `decoded_by`, the reader SHOULD use the first of these that applies:
-    1. a `window` transcript with `coverage.languages`: the `route` of each
+    1. a sidecar transcript (§8.6.4): no engine, because the text is
+       authored, not model-derived;
+    2. a translated transcript: `translate_provider` and `translate_model`
+       (§5.2);
+    3. a `window` transcript with `coverage.languages`: the `route` of each
        range;
-    2. a transcript that records `route` when `language_routes` binds a
+    4. a transcript that records `route` when `language_routes` binds a
        model to that profile: that profile and model;
-    3. otherwise `provider` and `model`.
+    5. otherwise `provider` and `model`.
 * **Static validation.** Every `media.stt.language_providers` key MUST be a
   BCP-47 language tag whose primary subtag is 2 to 8 ASCII letters; any other
   key is `CONFIG_INVALID`. A key that can never match a resolved language

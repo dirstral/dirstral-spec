@@ -697,7 +697,8 @@ SPEC.md §8.2.4, the authoritative text.
 
 Spec 0.112.0 adds `decoded_by` to the transcript `meta_json`: `<profile>|<model>`,
 the STT profile and model that decoded the text. A machine STT transcript
-records it when one profile decoded all of its text, with or without a route.
+records it when one profile decoded the whole transcript, with or without a
+route.
 Under `window` it is recorded only when every `coverage.languages` entry names
 the same `route`. `provider` and `model` keep their meaning (the active STT
 identity), and `decoded_by` is not part of the derivation identity. A reader

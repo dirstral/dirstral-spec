@@ -70,11 +70,12 @@ number follows `0.111.0`, which spec PR #161 (a sidecar transcript lasts only as
 long as its sidecar) holds.
 
 - §8.2.4: a machine STT transcript (`source: stt`) MUST record `decoded_by`,
-  `<profile>|<model>`, when one profile decoded all of its text, whether or not
-  a route applied. Under `item` that is always true (default profile, route
+  `<profile>|<model>`, when one profile decoded the whole transcript, whether or
+  not a route applied. Under `item` that is always true (default profile, route
   candidate, or the default profile after a fallback, where it equals
   `route_fallback_by`). Under `window` it is recorded only when every
-  `coverage.languages` entry names the same `route`; the entries do not gain it.
+  `coverage.languages` entry names the same `route` (a no-speech range
+  included); the entries do not gain it.
   A retry or re-derivation that changes the text sets it again or removes it.
   A sidecar or a translated transcript does not record it.
 - §8.2.4: `decoded_by` MUST NOT join the derivation identity. It is persisted
@@ -82,7 +83,8 @@ long as its sidecar) holds.
   write it; an implementation MAY add it to a cached transcript when the record
   names the profile and model exactly.
 - §8.2.4: a reader that names the engine of a transcript MUST use `decoded_by`
-  when present. Absent means no assertion; the reader then uses the per-range
+  when present. Absent means no assertion; the reader then names no engine for
+  a sidecar, the translate provider and model for a translation, the per-range
   `route` (`window`), the pair (`route`, `language_routes`), or `provider` and
   `model`, in that order.
 - `provider` and `model` keep their §8.6.7 meaning (the active STT identity).
