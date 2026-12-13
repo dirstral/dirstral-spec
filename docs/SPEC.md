@@ -4002,8 +4002,9 @@ language list and no model ship, and every model choice stays the operator's.
     because `decoded_by` is absent or differs from the current configuration,
     and an implementation MUST NOT re-derive a transcript only to write it.
     It MUST be persisted with the cached text and restored on a cache hit, as
-    `route_fallback_by` is. An implementation MAY add it to a cached transcript that does not record it
-    when the record names the profile and model exactly (for example
+    `route_fallback_by` is. An implementation MAY add it to a cached
+    transcript that does not record it when the record names the profile and
+    model exactly (for example
     `route_fallback_by` on an `item` fallback result, or `route` together with
     `language_routes`), and MUST NOT guess it otherwise.
   * **`provider` and `model` are unchanged.** They keep their §8.6.7 meaning,
@@ -4012,8 +4013,9 @@ language list and no model ship, and every model choice stays the operator's.
     and every scan would decode it again.
   * **Readers.** A reader that names the engine that produced the text of a
     transcript MUST use `decoded_by` when it is present. Absent means **no
-    assertion** (§5.2): a transcript recorded before 0.112.0, a sidecar, or a
-    `window` transcript whose ranges name different profiles. With no
+    assertion** (§5.2): a transcript recorded before 0.112.0, a sidecar, a
+    translation, or a `window` transcript whose ranges name different
+    profiles. With no
     `decoded_by`, the reader SHOULD use the first of these that applies:
     1. a sidecar transcript (§8.6.4): no engine, because the text is
        authored, not model-derived;
