@@ -70,6 +70,8 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - §6.6 defines withdrawal of earlier results when a document is skipped or
   withheld. Retrieval and embedding must also honor the parent state in
   existing stores (dir2mcp #1151).
+- §8.6.4 distinguishes an unreadable sidecar from a removed one and defines
+  reconciliation on reactivation and forced STT reindexing.
 - §3, §8.6.13 and §8.10.6 admit otherwise eligible silent videos to the
   configured visual passes. Searchable visual text makes a video indexed
   without changing its transcription outcome (dir2mcp #1231).

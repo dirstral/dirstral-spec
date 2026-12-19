@@ -304,10 +304,14 @@ df-003 SQLite schema; the timed provenance coordinate is the df-005 `Span`
   instead: an STT transcript, the transcript of another language's sidecar, or
   no transcript, when the item is then recorded as `no_speech` (§8.6.6). A
   sidecar that is still present and still yields the transcript of that
-  language keeps it. With sidecar ingestion switched off, the scan does not
-  look for sidecars, and this rule does not apply. Without this rule, the cues
-  of a deleted sidecar stayed searchable, also on an item recorded as having no
-  speech.
+  language keeps it.
+* **Reconciliation after an interruption (0.112.0).** If a discovered
+  sidecar cannot be read, the scan MUST leave the item retryable and MUST NOT
+  infer removal from that failure. Ordinary scans with sidecar ingestion
+  disabled skip removal checks. Once ingestion is enabled again, the next
+  scan MUST reconcile any retained sidecar transcripts even if the media
+  bytes are unchanged. A forced STT reindex with sidecar ingestion disabled
+  MUST retire earlier sidecar transcripts, their chunks and derived summaries.
 
 ### 8.6.5 Variant / multi-rendition selection
 
@@ -943,7 +947,7 @@ configuration keys are listed in bs-011 §16.2.
 
 ## Changelog
 
-- **0.20.0**: spec 0.112.0. Preserve the no-speech result independently of visual indexing.
+- **0.20.0**: spec 0.112.0. Preserve the no-speech result independently of visual indexing. Clarify sidecar retry, reactivation and forced reindexing.
 - **0.18.0**: spec 0.101.0: §8.6.7 states that imported `editorial` representations (SPEC.md §7.11) are not model-derived, as a sidecar transcript is not, and that their text never enters a transcript.
 - **0.16.0**: spec 0.99.0: additions to the 0.15.0 no-speech rule. §8.6.6: under window scope a no-speech window is not gated, and the low-density check does not count no-speech windows in the duration. §8.6.13: a no-speech window adds no language, never joins the representation-language sum, and with no language from another signal does not change the continuity state. A failed window or a quality-gate refusal with every other window no-speech is an error; a failed window takes precedence over the `language_uncovered` skip when no window produced transcript text. Per track: a failed track with every other selected track no-speech makes the document `error`; `no_speech` needs every selected track no-speech and no other searchable representation, else the document stays `ok`; the cache guard covers no-speech tracks only, and a track that failed with a transport or provider error in a document that stays `ok` is retried on the next run. `dir2mcp_transcribe` follows the guard with `retranscribe=false` and decodes again with `retranscribe=true` (bs-007); `dir2mcp_open_file` returns `MEDIA_NO_TEXT` for a document with no transcript after no speech. An earlier transcript of the track is retired; subtitle files that write-back wrote stay.
 - **0.15.0**: spec 0.98.0: §8.6.6 **Silence is an outcome**: STT that answered with no speech (or an item with no audio track) is `status=skipped`, `skip_reason="no_speech"`, not an error; the cached empty transcript keeps it from being sent to STT again until the content or STT identity changes.
