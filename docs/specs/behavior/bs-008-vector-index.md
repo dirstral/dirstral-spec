@@ -1,7 +1,7 @@
 # bs-008: Vector index backends & embed identity
 
 - **ID:** bs-008
-- **Version:** 0.4.0
+- **Version:** 0.5.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -126,9 +126,21 @@ specifically to keep the single-binary, cross-compiled, CGO-free build.
   a vector whose `chunk_id` is tombstoned MUST NOT appear in results even if its
   native deletion has not yet propagated — so retrieval semantics are identical
   across backends.
+* **Parent state (0.112.0).** If a chunk belongs to a document, only an
+  indexed, undeleted parent (`status=ok`) allows it to appear in search or
+  related results, serve as a related seed, or enter the embedding queue.
+  Implementations MUST also enforce this on older stores with live chunks
+  under unavailable parents. A transient failure can keep rows for a retry.
+* **Withdrawal.** On deletion, secret exclusion or a whole-document skip, the
+  store MUST retire the earlier representations and chunks in the same
+  transaction as the state change. If cleanup fails, the implementation MUST
+  surface the failure and keep withdrawn content hidden. A track refusal
+  (`language_uncovered` or `transcript_partial`) follows the narrower
+  retirement rule of SPEC.md §8.6.13. Retained rows still obey parent state.
 
 ## Changelog
 
+- **0.5.0**: spec 0.112.0. Honor parent liveness and retire withdrawn outputs.
 - **0.4.0** — Recorded `late_chunking` in the §6.4 embed-identity tuple, between
   `multimodal` and `contextual` (SPEC §8.1.4; dir2mcp #332/#446). The reference
   implementation has recorded the field since #446 but it was never specified, so

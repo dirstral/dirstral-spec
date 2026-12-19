@@ -1,0 +1,71 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://spec.dirstral.com/shares/v1/policy.json",
+  "title": "Dirstral share policy v1",
+  "description": "Closed local configuration. Additional cross-field, byte-length, path and credential checks are defined in the v1 profile.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["publisher", "shares"],
+  "properties": {
+    "publisher": {"$ref": "#/definitions/id"},
+    "shares": {"type": "array", "items": {"$ref": "#/definitions/share"}}
+  },
+  "definitions": {
+    "id": {"type": "string", "pattern": "^[a-z0-9][a-z0-9._-]{0,63}$"},
+    "label": {
+      "type": "string",
+      "pattern": "\\S",
+      "not": {"pattern": "[\\u0000-\\u001f\\u007f-\\u009f]"},
+      "maxLength": 512
+    },
+    "limit": {"type": "integer", "minimum": 1, "maximum": 9223372036854775807},
+    "share": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "revision", "path_prefix", "assets", "consumers"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "revision": {"$ref": "#/definitions/id"},
+        "path_prefix": {
+          "type": "string",
+          "maxLength": 4096,
+          "pattern": "^([^.\\u0000-\\u001f\\u007f-\\u009f:/\\\\][^\\u0000-\\u001f\\u007f-\\u009f:/\\\\]*/)+$"
+        },
+        "assets": {
+          "type": "object",
+          "propertyNames": {
+            "maxLength": 4096,
+            "pattern": "^([^.\\u0000-\\u001f\\u007f-\\u009f:/\\\\][^\\u0000-\\u001f\\u007f-\\u009f:/\\\\]*/)+[^.\\u0000-\\u001f\\u007f-\\u009f:/\\\\][^\\u0000-\\u001f\\u007f-\\u009f:/\\\\]*$"
+          },
+          "additionalProperties": {"$ref": "#/definitions/asset"}
+        },
+        "consumers": {"type": "array", "items": {"$ref": "#/definitions/consumer"}}
+      }
+    },
+    "asset": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "title", "owner", "license"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "title": {"$ref": "#/definitions/label"},
+        "owner": {"$ref": "#/definitions/label"},
+        "license": {"$ref": "#/definitions/label"}
+      }
+    },
+    "consumer": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["id", "token_env", "scopes", "expires_at", "per_minute", "monthly", "monthly_chars"],
+      "properties": {
+        "id": {"$ref": "#/definitions/id"},
+        "token_env": {"type": "string", "pattern": "^[A-Z_][A-Z0-9_]{0,127}$"},
+        "scopes": {"const": ["search"]},
+        "expires_at": {"type": "string", "format": "date-time"},
+        "per_minute": {"$ref": "#/definitions/limit"},
+        "monthly": {"$ref": "#/definitions/limit"},
+        "monthly_chars": {"$ref": "#/definitions/limit"}
+      }
+    }
+  }
+}
