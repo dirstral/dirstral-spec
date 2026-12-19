@@ -9,6 +9,7 @@ This repo is the source of truth for:
 - schema and error taxonomy
 - versioning and compatibility policy
 - x402 extension contract
+- [Search shares v1](spec/shares/v1/README.md), an experimental stateless MCP endpoint for federated retrieval
 
 ## Layout
 

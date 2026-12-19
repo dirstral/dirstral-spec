@@ -15,7 +15,8 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.110.0` (single source: [`spec/versioning.md`](../spec/versioning.md))  
+**Spec version:** `0.112.0` (single source: [`spec/versioning.md`](../spec/versioning.md))
+
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
 **Implementation goal:** a **provider-agnostic** model pipeline (embeddings, chat/RAG, OCR, STT, rerank) where each capability binds to a configurable provider profile. An OpenAI-compatible adapter is the backbone for chat + embeddings (OpenAI, OpenRouter, Groq, Azure, local Ollama/vLLM, **and Mistral**); bespoke adapters cover genuinely non-OpenAI surfaces (Mistral OCR, Anthropic, Cohere rerank, ElevenLabs). Mistral is the default profile but not privileged. See [Design 0001](design/0001-multi-provider.md).  
@@ -42,6 +43,11 @@
   - verify/settle via configured facilitator
   - include settlement receipt metadata via `PAYMENT-RESPONSE` on successful paid calls
   - continue serving standard MCP responses after successful payment
+
+A server MAY also expose [search shares v1](../spec/shares/v1/README.md)
+on a dedicated route for independent consumers. That profile defines its own
+stateless lifecycle and restricted tool set. The session, tool discovery and
+tool call rules for the ordinary MCP endpoint below remain unchanged.
 
 ### 0.1 External normative references for x402 mode
 
@@ -317,6 +323,10 @@ file, right now". `file_skip.data` MUST include:
   `size_cap`, `language_uncovered`, `transcript_partial`, `symlink_ignored`, `no_speech`. New reasons are added only by a minor version
   bump; a client MAY receive an unrecognized value from a newer server and SHOULD
   render it verbatim rather than error.
+
+For a video provisionally skipped as `no_speech`, defer `file_skip` until
+the enabled visual steps finish (SPEC.md §8.10.6). If the video becomes
+searchable, count it as indexed and emit no skip for it.
 
 A skipped document MUST NOT also produce a `file_error`, and vice versa: the two
 events partition the never-indexed set. The count of `file_skip` events emitted
@@ -1259,6 +1269,17 @@ specifically to keep the single-binary, cross-compiled, CGO-free build.
   a vector whose `chunk_id` is tombstoned MUST NOT appear in results even if its
   native deletion has not yet propagated — so retrieval semantics are identical
   across backends.
+* **Parent state (0.112.0).** If a chunk belongs to a document, only an
+  indexed, undeleted parent (`status=ok`) allows it to appear in search or
+  related results, serve as a related seed, or enter the embedding queue.
+  Implementations MUST also enforce this on older stores with live chunks
+  under unavailable parents. A transient failure can keep rows for a retry.
+* **Withdrawal.** On deletion, secret exclusion or a whole-document skip, the
+  store MUST retire the earlier representations and chunks in the same
+  transaction as the state change. If cleanup fails, the implementation MUST
+  surface the failure and keep withdrawn content hidden. A track refusal
+  (`language_uncovered` or `transcript_partial`) follows the narrower
+  retirement rule of SPEC.md §8.6.13. Retained rows still obey parent state.
 
 ---
 
@@ -4368,6 +4389,24 @@ stable across re-indexing.
   transcript triggers re-ingest; `--force` overrides the gate.
 * **Multiple sidecars** for one media file (e.g. `clip.en.vtt`, `clip.fr.vtt`)
   produce **per-language transcripts** (§8.6.2 keying).
+* **A sidecar transcript lasts only as long as its sidecar** (new in 0.111.0).
+  A removed sidecar changes the item's `content_hash` (§7.6), so the next scan
+  derives the item's transcript again. When that scan finds no sidecar that
+  yields a transcript for a language (the file was removed or renamed, or it no
+  longer parses), the transcript that an earlier scan ingested from a sidecar
+  for that language MUST be retired with its chunks. The summaries derived from
+  it (§8.6.7) MUST be retired with it. This applies whatever the scan produces
+  instead: an STT transcript, the transcript of another language's sidecar, or
+  no transcript, when the item is then recorded as `no_speech` (§8.6.6). A
+  sidecar that is still present and still yields the transcript of that
+  language keeps it.
+* **Reconciliation after an interruption (0.112.0).** If a discovered
+  sidecar cannot be read, the scan MUST leave the item retryable and MUST NOT
+  infer removal from that failure. Ordinary scans with sidecar ingestion
+  disabled skip removal checks. Once ingestion is enabled again, the next
+  scan MUST reconcile any retained sidecar transcripts even if the media
+  bytes are unchanged. A forced STT reindex with sidecar ingestion disabled
+  MUST retire earlier sidecar transcripts, their chunks and derived summaries.
 
 #### 8.6.5 Variant / multi-rendition selection
 
@@ -5033,6 +5072,9 @@ transcript exactly as it applies to an unreadable format.
     representation (for example a direct media embedding, §8.1.7). When the
     document keeps another searchable representation, it stays `status=ok`,
     as §7.4.B.2 rules for an absent extraction.
+  * A video with no speech is still eligible for visual processing
+    (SPEC.md §8.10.6). Preserve its no-speech result even if captions or
+    on-screen text make it searchable.
   * The §8.6.6 cache guard applies per track. When the STT derivation identity
     changes, a no-speech track that is still selected (§8.6.12) MUST be
     decoded again on the next run; a track that is no longer selected is not
@@ -5947,6 +5989,19 @@ daemon MAY cache the images in the state directory (§4.1). A cache entry is
 valid only for the same media content and the same keyframe time.
 
 #### 8.10.6 Persistence and re-derivation
+
+**Visual eligibility (0.112.0).** With detection enabled, a video skipped
+solely for `no_speech` MUST enter the shot pass and the enabled per-shot
+steps under the same conditions as an indexed video. Never admit a deleted,
+withheld, failed or otherwise skipped item, or one awaiting a secret check.
+Shots and face detections alone do not supply searchable text.
+
+When a caption (§8.11) or on-screen text (§8.12) produces the first
+searchable chunks, the store MUST validate that the same video revision
+remains eligible and publish those chunks, their representation and the
+transition to `status=ok` atomically. Clear the skip reason. Earlier withdrawn
+chunks MUST stay retired. Empty or failed output alone leaves the video
+skipped. A subsequent request for transcript text still follows §8.6.13.
 
 The shots of a document are stored in `media_shots` and their identity in
 `media_shot_sets` (§5.7). The **shot identity** is:

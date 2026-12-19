@@ -1,7 +1,7 @@
 # df-009: CLI output contract
 
 - **ID:** df-009
-- **Version:** 0.4.0
+- **Version:** 0.5.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -88,6 +88,10 @@ set to `status="skipped"` during ingest — the streaming counterpart of the
 a minor version bump; a client **MAY** receive an unrecognized value from a
 newer server and **SHOULD** render it verbatim rather than error.
 
+For a video provisionally skipped as `no_speech`, defer `file_skip` until
+the enabled visual steps finish (SPEC.md §8.10.6). If the video becomes
+searchable, count it as indexed and emit no skip for it.
+
 A document produces **either** a `file_error` **or** a `file_skip`, never both:
 the two events partition the never-indexed set. The number of `file_skip` events
 emitted during a run equals that run's terminal `indexing.skipped`.
@@ -150,6 +154,7 @@ Expected pass conditions:
 
 ## Changelog
 
+- **0.5.0**: spec 0.112.0. Defer provisional video skips through the visual passes.
 - **0.4.0**: spec 0.101.0: two events for the editorial import (SPEC.md §7.11): `editorial_import_staged` from `dir2mcp annotate import --json`, and `editorial_import_applied` from the process that applies the import, with the import report as `data` (level `warn` when any key was unmatched, matched only non-media documents, conflicted or was withheld).
 - **0.3.0**: the `file_skip` reason list names `no_speech` (spec 0.99.0), and also `language_uncovered`, `transcript_partial` and `symlink_ignored`, which this list did not have.
 - **0.1.0** — Migrated from SPEC.md §3. Cross-referenced the on-disk artifacts to
