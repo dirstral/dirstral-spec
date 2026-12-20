@@ -1,7 +1,7 @@
 # td-001: Provider model & capability activation
 
 - **ID:** td-001
-- **Version:** 0.18.0
+- **Version:** 0.18.1
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -719,7 +719,8 @@ SPEC.md §8.2.4, the authoritative text.
 Spec 0.115.0 adds `decoded_by` to the transcript `meta_json`: `<profile>|<model>`,
 the STT profile and model that decoded the text. A machine STT transcript
 records it when one profile decoded the whole transcript, with or without a
-route.
+route. Since 0.115.1 it is recorded only when the model of that profile is
+known; a profile that binds no STT model leaves it absent, never `<profile>|`.
 Under `window` it is recorded only when every `coverage.languages` entry names
 the same `route`. `provider` and `model` keep their meaning (the active STT
 identity), and `decoded_by` is not part of the derivation identity. A reader
@@ -866,6 +867,7 @@ it MUST NOT make ingestion fail.
 
 ## Changelog
 
+- **0.18.1**: mirrors spec 0.115.1: `decoded_by` is recorded only when the model of the decoding profile is known; a profile with no STT model leaves it absent.
 - **0.18.0**: mirrors spec 0.115.0: §8.2.4 a pointer to the `decoded_by` transcript field (the STT profile and model that decoded the text; not part of the identity; readers use it before `provider`/`model`).
 - **0.17.0**: mirrors spec 0.114.0: §8.1.10 gains the output cap of a vision request (the cap field of the chat path for `openai`, `max_tokens` for `anthropic`, `generationConfig.maxOutputTokens` for `gemini`; a request with no cap of its own sends `4096`, or no cap for `gemini`, as before). Shot captions send `media.captions.max_output_tokens` when it is set (SPEC.md §8.11.1). An answer that stopped at the cap is a provider error, not a valid answer. §8.1.11 lists the caption cap with the per-call caps; the chat request keys still do not apply to `vision`, so no allowance is added to it.
 - **0.15.0**: mirrors spec 0.110.0: §8.1.11 (new) the optional `kind: openai` chat request keys `chat_reasoning_effort` (passed through as `reasoning_effort`; unset = not sent), `chat_max_tokens` (default `4096`, the budget of a completion with no cap of its own) and `chat_reasoning_tokens` (default `0`, added to every cap); validation, a server refusal of the field or its value (one retry without it, remembered for the endpoint, model and value, one warning), the clear error for an answer budget that ran out, and the identity rule (the effort when set and the allowance when not `0` join the contextual and synopsis identities; `chat_max_tokens` joins none). §8.1.1 names the keys. §8.1.4: the contextual generator token covers the effort when set and the allowance when not `0`.
