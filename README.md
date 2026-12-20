@@ -1,10 +1,18 @@
-# dirstral-spec
+# Elsefind specification
 
-Canonical, implementation-neutral specification repository for the Dirstral MCP ecosystem.
+Elsefind lets people and agents search independently hosted archives. A publisher
+runs `dir2mcp` to index a collection and decides which excerpts and metadata it
+shares. The `elsefind` CLI can query several publishers and combine results with
+citations.
+
+This repository defines the [MCP contracts](docs/SPEC.md) for interoperable
+servers and clients. The change from Dirstral to Elsefind preserves the
+`dir2mcp` command, existing schema identifiers and MCP tool names.
 
 ## Scope
 
-This repo is the source of truth for:
+The specification covers the following areas.
+
 - protocol and tool contracts
 - schema and error taxonomy
 - versioning and compatibility policy

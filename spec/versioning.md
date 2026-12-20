@@ -35,14 +35,14 @@ same pull request.
 
 ## Implementation compatibility
 
-Each implementation declares the spec version(s) it supports. `dirstral-cli` validates the supported spec version at runtime during `initialize`.
+Each implementation declares the spec version(s) it supports. `elsefind-cli` validates the supported spec version at runtime during `initialize`.
 
 ## Compatibility matrix
 
 | Impl | Supported spec versions | Notes |
 |------|------------------------|-------|
 | `dir2mcp` (Go) | `0.21.x` (0.22 partial) | Reference implementation; audited against `internal/` 2026-06-30 (dirstral-spec#29). Implements substantially the **0.15–0.21** surface (with the minor gaps noted below): extractor functional-check + graceful degradation (0.15); dual-machine corpus/index (`index.backend` memory/disk/qdrant/pgvector; remote `source.kind` local/nfs/s3 with stable `rel_path`) + the media transcription/translation/subtitle/quality-gate/derivation-identity surface (0.16); media-clip citations (`dir2mcp_open_media_clip` over `avutil.ExtractSegment`) + diarization speaker-aligned chunk boundary (0.17/0.19); CorpusFS abstraction + off-by-default distributed embedding (coordinator/workers/broker) (0.21). 0.18 retrieval-time dedup (`dedup.retrieval`) shipped; 0.18 §7.9 ingest-time canonicalization is unbuilt — it is marked **Status: Planned** in SPEC.md §7.9, so it is not a conformance miss. **0.22 per-language retrieval filter shipped end-to-end** (`languages[]` on `search`/`ask`, BCP-47 primary-subtag matching), but §8.8 **on-by-default language auto-detection is not yet wired** — language lands only via operator pin (`configured`) or sidecar (`declared`), not auto-`detected` (dir2mcp#471) — so the row is **`0.22 partial`**. Minor known gaps: distinct `TRANSLATE_FAILED`/`OCR_FAILED` codes (0.16 §14.4; dir2mcp#473) and the transcript-level `meta_json.words` granularity flag (0.20 §8.6.9; dir2mcp#472). The 0.13/0.14 multimodal-embedding arc (`gemini-embedding-2`, §8.1.7) is implemented but default-off and gated on the model's GA (Public Preview). The spec is authoritative — discrepancies are filed as spec-gap issues; maintainers decide whether to correct the spec or the implementation. |
-| `dirstral-cli` | `0.4.x` | MUST update to `0.7.x` before releasing against spec `0.7.0`. No client code change for `0.6.0`/`0.7.0` (reranking and multi-provider selection are server-side; the wire/result contract is unchanged); the `0.5.0` tool-name rename remains the only wire-visible delta in this range. |
+| `elsefind-cli` | `0.4.x` | MUST update to `0.7.x` before releasing against spec `0.7.0`. No client code change for `0.6.0`/`0.7.0` (reranking and multi-provider selection are server-side; the wire/result contract is unchanged); the `0.5.0` tool-name rename remains the only wire-visible delta in this range. |
 | `landfall` | TBD | |
 
 ## Contract freeze (issue #104)
@@ -2600,7 +2600,7 @@ Protocol-council decision: the dir2mcp reference implementation had shipped beha
 2. Maintainer review required (protocol council gate)
 3. Bump the version in `spec/versioning.md` (while `0.x`: breaking → `MINOR` per the pre-1.0 policy; post-`1.0`: `MAJOR`)
 4. All implementation repos must update their compatibility matrix before releasing against the new spec version
-5. `dirstral-conformance` must add a new test suite for the new behavior
+5. `elsefind-conformance` must add a new test suite for the new behavior
 
 ## Non-breaking additions
 

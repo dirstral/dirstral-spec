@@ -2,12 +2,12 @@
 
 ## Project
 
-dirstral-spec is the **canonical, implementation-neutral specification** for the
-Dirstral MCP ecosystem. It is the source of truth for the protocol and tool
+elsefind-spec is the **canonical, implementation-neutral specification** for the
+Elsefind MCP ecosystem. It is the source of truth for the protocol and tool
 contracts, the JSON schemas and error taxonomy, the versioning/compatibility
 policy, and the x402 payment extension. It contains **no application code** —
 only normative prose (Markdown) and machine-readable contract artifacts (JSON
-Schema). Implementations (notably [`dir2mcp`](https://github.com/dirstral/dir2mcp))
+Schema). Implementations (notably [`dir2mcp`](https://github.com/elsefind/dir2mcp))
 **vendor this repo as a git submodule** and conform to it.
 
 ## Repository layout
@@ -48,7 +48,7 @@ A machine-readable schema and its prose MUST agree (see Known gotchas).
 - Implementations MUST NOT diverge from this repo without explicit version
   negotiation.
 - **Spec-first → re-pin loop:** a behavior change lands here *first* (a
-  dirstral-spec PR merged to `main`), and only then does the implementation PR
+  elsefind-spec PR merged to `main`), and only then does the implementation PR
   (e.g. in `dir2mcp`) re-pin its submodule to the new commit. The published
   contract clients see is whatever commit the implementation pins — so a fix here
   reaches users only after that re-pin.

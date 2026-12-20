@@ -1,4 +1,4 @@
-# Dirstral search shares v1
+# Elsefind search shares v1
 
 **Status** Experimental, opt-in. **Protocol** MCP 2025-11-25 over HTTP.
 
@@ -30,7 +30,8 @@ responses use JSON-RPC 2.0. The client sends `Content-Type: application/json`,
 `MCP-Protocol-Version` on subsequent requests. Replies to requests use
 `application/json` and preserve the request ID.
 
-The only tool is `dirstral_search_share`. Its advertised schemas are
+The only tool is `dirstral_search_share`. This name stays the same on the wire
+so clients built for Dirstral can use Elsefind shares. Its advertised schemas are
 [search-input.json](search-input.json) and
 [search-output.json](search-output.json). A protocol error uses JSON-RPC
 `-32601` for an unknown method and `-32602` for an unknown tool or invalid
