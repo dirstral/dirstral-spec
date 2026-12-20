@@ -4034,8 +4034,9 @@ language list and no model ship, and every model choice stays the operator's.
     An implementation MUST NOT record a profile with an empty model
     (`<profile>|`) and MUST NOT fill the model from another profile or from a
     provider default it did not observe. In particular, a `route_fallback_by`
-    with an empty model is not copied into `decoded_by`. The rule "MUST record when one profile decoded the whole
-    transcript" above applies only when the model is known.
+    with an empty model is not copied into `decoded_by`. The rule "MUST record
+    when one profile decoded the whole transcript" above applies only when the
+    model is known.
   * **Under `window`.** Each `coverage.languages` entry already records the
     profile of its range as `route` (§8.2.2). One profile decoded the whole
     transcript only when every entry names the same `route`, and the

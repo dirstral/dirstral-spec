@@ -74,7 +74,8 @@ and the same section forbids a guess.
 - §8.2.4: the transcript records `decoded_by` only when the decoding profile
   binds an STT model (`stt_model`). Otherwise it MUST NOT record it: not
   `<profile>|` with an empty model, and not a model taken from another profile
-  or an unobserved provider default. A `route_fallback_by` with an empty model is not copied.
+  or an unobserved provider default. A `route_fallback_by` with an empty model
+  is not copied.
 - §8.2.4 readers and §5.2: such a transcript is one more case of absent
   `decoded_by`, which means no assertion. The reader order is unchanged, but
   step 4 now covers every transcript that records `route`: the profile with
