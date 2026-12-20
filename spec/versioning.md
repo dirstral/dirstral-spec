@@ -89,9 +89,11 @@ changes.
 - §8.1.11 lists the caption cap with the per-call caps. The chat request keys
   still do not apply to `vision`, so no reasoning allowance is added to it.
 - §8.11.5 and §5.2: the cap joins the caption identity and the caption
-  `meta_json` only when it is set to a value other than `4096`. Thus no shot
-  is captioned again on upgrade. Another value is another identity, so a shot with no stored answer
-  under it is captioned again, as for the synopsis cap (§8.13.7).
+  `meta_json` only when it is set (`4096` included). Thus no shot is captioned
+  again on upgrade. An answer stored before 0.114.0 that stopped at its cap
+  stays while the key is unset. A set value is another identity, so a shot
+  with no stored answer under it is captioned again, as for the synopsis cap
+  (§8.13.7).
 - §16.2 lists the key.
 - Mirrors: td-001 0.17.0, bs-011 0.31.0.
 - Motivation: a local vision server with a context of 4096 tokens rejected

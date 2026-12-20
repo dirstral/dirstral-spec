@@ -735,8 +735,7 @@ model-derived. Its `meta_json` records:
 * `image_height`, `max_images`, `max_keyframe_gap_s`: the values of the caption
   identity (§8.11.5).
 * `max_output_tokens`: `media.captions.max_output_tokens` (§8.11.1), only when
-  it is set to a value other than `4096`, as in the caption identity
-  (§8.11.5).
+  it is set, as in the caption identity (§8.11.5).
 * `content_hash`: the document content that the captions describe (§8.11.4).
 * `shots`: the number of current shots; `captioned`: the number of chunks.
 
@@ -6300,16 +6299,21 @@ The **caption identity** is:
 * `media.captions.image_height` and `media.captions.max_images`;
 * `media.shots.max_keyframe_gap_s`, because it decides the keyframes
   (§8.10.5);
-* `media.captions.max_output_tokens`, only when it is set to a value other
-  than `4096`. The cap is a generator input. The unset key and a set `4096`
-  add no field, so an identity recorded before 0.114.0 stays equal and no shot
-  is captioned again on upgrade. (`4096` is the cap that `openai` and
-  `anthropic` always sent. On `gemini` a set `4096` sends a cap where the
-  unset key sends none, but an answer that the cap cuts is a failure and is
-  never stored, §8.11.3, so every stored answer is one that the cap allowed.)
-  Another value is another identity: a shot that has no stored answer under it
-  is captioned again (below), as a change of
-  `media.synopsis.max_output_tokens` requests the synopsis again (§8.13.7).
+* `media.captions.max_output_tokens`, only when it is set. The cap is a
+  generator input. The unset key adds no field, so an identity recorded before
+  0.114.0 stays equal and no shot is captioned again on upgrade. A set value,
+  `4096` included, is another identity: a shot that has no stored answer under
+  it is captioned again (below), as a change of
+  `media.synopsis.max_output_tokens` requests the synopsis again (§8.13.7). A
+  set `4096` is not the unset key: on `gemini` it sends a cap where the unset
+  key sends none, and under it every stored answer passed the rule for cut
+  answers (§8.11.3).
+
+**Answers stored before 0.114.0.** An earlier version stored an answer that
+stopped at its cap as a valid answer. The stored answer does not record why it
+stopped, so the daemon cannot find such an answer, and with the key unset it
+keeps it. An operator who wants every shot requested again under the rule for
+cut answers sets the key, for example to `4096`: that is a new identity.
 
 All of these are known from the configuration, so the daemon compares the
 configured caption identity with the stored one when it plans the step, unlike
