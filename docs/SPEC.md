@@ -3878,7 +3878,8 @@ language list and no model ship, and every model choice stays the operator's.
     stretch is always its own entry. Under `item` the transcript records
     `route` as the default profile and `route_fallback_from` as the candidate
     that failed, and `decoded_by` (below) names the default profile when that
-    profile binds an STT model (0.115.1). A log line names the candidate, the error class and the range or item.
+    profile binds an STT model (0.115.1). A log line names the candidate, the
+    error class and the range or item.
   * **Scope.** Under `item` the fallback applies to the route the identifier
     selected (above). A corpus routed by an operator pin (§8.2.1) keeps the
     failed item: the pin asserts the route, and decoding a pinned corpus on
