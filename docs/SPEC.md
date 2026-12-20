@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.112.0` (single source: [`spec/versioning.md`](../spec/versioning.md))
+**Spec version:** `0.114.0` (single source: [`spec/versioning.md`](../spec/versioning.md))
 
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
@@ -734,6 +734,9 @@ model-derived. Its `meta_json` records:
 * `prompt_sha256`: the SHA-256 of `media.captions.prompt`, in lowercase hex.
 * `image_height`, `max_images`, `max_keyframe_gap_s`: the values of the caption
   identity (§8.11.5).
+* `max_output_tokens`: `media.captions.max_output_tokens` (§8.11.1), only when
+  it is set to a value other than `4096`, as in the caption identity
+  (§8.11.5).
 * `content_hash`: the document content that the captions describe (§8.11.4).
 * `shots`: the number of current shots; `captioned`: the number of chunks.
 
@@ -3281,8 +3284,25 @@ one request (the reference implementation sends at most 8 images, and at most
 sends it. An image is never fetched by URL, so a provider never reads a
 location that the corpus did not give it.
 
+**Output cap.** A vision step MAY bound its answer with a per-call cap, as a
+`chat` step can (8.1.11). The daemon sends the cap in the field of the kind:
+for `openai`, the cap field of the chat path (the reference implementation
+sends `max_completion_tokens`, and `max_tokens` to a server that refuses it);
+`max_tokens` for `anthropic`; and `generationConfig.maxOutputTokens` for
+`gemini`. A vision request with no cap of its own sends what earlier versions
+sent: `4096` for `openai` and `anthropic`, and no cap for `gemini` (the
+model's own limit applies). Shot captions bound their answer with
+`media.captions.max_output_tokens` when it is set (§8.11.1). With the key unset,
+a caption request has no cap of its own (§8.11.3). The chat request keys of
+8.1.11 do not change a vision cap.
+
 **Response.** The text of the first answer, as for `chat`. An empty answer is a
-valid answer. A model that rejects images, an HTTP error and a body that does
+valid answer. An answer that stopped at the cap is not a valid answer, because
+it is cut: the provider reports it with `finish_reason` `length` (`openai`),
+`stop_reason` `max_tokens` (`anthropic`) or `finishReason` `MAX_TOKENS`
+(`gemini`). It is a provider error with the codes of the chat path. It is not
+retryable, because the same request stops again. Its message names the cap
+that the daemon sent, or says that it sent none. A model that rejects images, an HTTP error and a body that does
 not decode are provider errors, with the codes of the chat path (§14.5).
 
 **Identity.** The vision provider, the normalized `base_url` and the model are
@@ -3321,8 +3341,9 @@ reasoning.
   every chat completion that a client of that profile sends, whichever step
   sends it: the `ask` answer, a query transform, contextual retrieval (8.1.8),
   a summary (§9.7), a translation (§8.6.2), and the synopsis (§8.13) when its
-  binding names the profile. They do not apply to `vision` (8.1.10). They have
-  no environment variable and no flag.
+  binding names the profile. They do not apply to `vision` (8.1.10): a vision
+  request has its own cap (8.1.10). They have no environment variable and no
+  flag.
 * **The effort value is passed through.** Servers accept different values (for
   example `none`, `low`, `high`, or a number), and a value that one server
   accepts, another can refuse. The daemon does not enumerate the values. It
@@ -3333,11 +3354,14 @@ reasoning.
 * **The cap of a completion.** A step that bounds its own answer has a
   per-call cap (in the reference implementation, 256 tokens for the
   hypothetical document of HyDE, 128 for a cross-lingual query variant,
-  `retrieval.contextual.max_tokens` for a context and
-  `media.synopsis.max_output_tokens` for a synopsis). Every other completion
-  (for example the `ask` answer) uses `chat_max_tokens`. The cap that the
-  daemon sends is that value plus `chat_reasoning_tokens`. `chat_max_tokens`
-  does not change a per-call cap. With the defaults every cap is the cap of
+  `retrieval.contextual.max_tokens` for a context,
+  `media.synopsis.max_output_tokens` for a synopsis and
+  `media.captions.max_output_tokens` for a shot caption). Every other
+  completion (for example the `ask` answer) uses `chat_max_tokens`. The cap
+  that the daemon sends is that value plus `chat_reasoning_tokens`. A shot
+  caption is a `vision` completion, not a `chat` completion, so the daemon
+  sends its cap with no allowance (8.1.10). `chat_max_tokens` does not change
+  a per-call cap. With the defaults every cap is the cap of
   earlier versions, and with no key set a request is unchanged byte for byte.
   Example: `chat_reasoning_tokens: 4096` gives a HyDE cap of 4352 and an `ask`
   cap of 8192.
@@ -6083,6 +6107,7 @@ captions off.
 | `media.captions.prompt` | the default prompt (§8.11.3) | The text that goes with the images of each request. |
 | `media.captions.image_height` | `720` | The height in pixels of each keyframe image that the daemon sends (§8.11.3). |
 | `media.captions.max_images` | `1` | The largest number of keyframe images in the request for one shot, `1` to `8` (§8.11.3). |
+| `media.captions.max_output_tokens` | unset | The largest answer of the request for one shot, in tokens: the per-call cap of the vision request (§8.1.10, §8.11.3). Unset: the request of earlier versions (`4096`, or no cap for `gemini`). |
 
 These configurations are `CONFIG_INVALID` at startup:
 
@@ -6093,7 +6118,9 @@ These configurations are `CONFIG_INVALID` at startup:
 * a `media.captions.prompt` that is set but empty or holds only whitespace. An
   unset prompt is the default prompt;
 * a `media.captions.image_height` less than `64`;
-* a `media.captions.max_images` less than `1` or more than `8`.
+* a `media.captions.max_images` less than `1` or more than `8`;
+* a `media.captions.max_output_tokens` that is set and is not an integer (a
+  YAML null included), or that is less than `64`.
 
 A vision binding that is valid but off, because its profile has no credential
 (§8.1.10), is not a configuration error. The daemon logs one warning at
@@ -6144,6 +6171,22 @@ JPEG quality 90.
 An image that is larger than the request bound of §8.1.10 after encoding is a
 failure of that shot (§8.11.6). The daemon MUST NOT send a request over the
 bound.
+
+**Answer budget.** When `media.captions.max_output_tokens` is set, each
+request carries it as its cap (§8.1.10), for every kind. When it is unset, the
+daemon sends the request of earlier versions: a cap of `4096` for `openai` and
+`anthropic`, and no cap for `gemini`. A model server counts the prompt, the
+images and the cap against its context length, and it can reject a request
+whose cap does not fit, also when the answer would be short. Such a server
+rejects every request of the step with `400` (§8.11.6). An operator who serves
+the vision model with a small context (for example a context of 4096 tokens)
+sets the key below that context, for example to `512`. A caption answer is
+short, so a cap of a few hundred tokens is enough for the default prompt.
+
+An answer that stopped at the cap (§8.1.10) is a failure of the shot
+(§8.11.6), not a caption. The daemon stores nothing for the shot, so a cut
+JSON object never becomes a plain caption. The warning names
+`media.captions.max_output_tokens`, so that the operator can raise it.
 
 **Prompt.** The request text is `media.captions.prompt`, unchanged. The daemon
 adds nothing to it: no file name, no path and no transcript text. The default
@@ -6256,7 +6299,17 @@ The **caption identity** is:
 * the SHA-256 of `media.captions.prompt`;
 * `media.captions.image_height` and `media.captions.max_images`;
 * `media.shots.max_keyframe_gap_s`, because it decides the keyframes
-  (§8.10.5).
+  (§8.10.5);
+* `media.captions.max_output_tokens`, only when it is set to a value other
+  than `4096`. The cap is a generator input. The unset key and a set `4096`
+  add no field, so an identity recorded before 0.114.0 stays equal and no shot
+  is captioned again on upgrade. (`4096` is the cap that `openai` and
+  `anthropic` always sent. On `gemini` a set `4096` sends a cap where the
+  unset key sends none, but an answer that the cap cuts is a failure and is
+  never stored, §8.11.3, so every stored answer is one that the cap allowed.)
+  Another value is another identity: a shot that has no stored answer under it
+  is captioned again (below), as a change of
+  `media.synopsis.max_output_tokens` requests the synopsis again (§8.13.7).
 
 All of these are known from the configuration, so the daemon compares the
 configured caption identity with the stored one when it plans the step, unlike
@@ -6298,7 +6351,7 @@ content).
 
 A **caption failure** is a failure of one shot: the frame decode fails, an
 image is over the bound of §8.1.10, or the vision request fails (a provider
-error, df-008 §14.5). Captions are one view of the document among several, so a
+error, df-008 §14.5, an answer that stopped at the cap included, §8.1.10). Captions are one view of the document among several, so a
 failure MUST NOT set `status="error"` on the document and MUST NOT retire a
 representation. The daemon:
 
@@ -6317,9 +6370,10 @@ for each shot of the corpus:
 
 * an authentication error, or a response status of `401`, `403` or `404`
   (a wrong key, or a model that the endpoint does not serve): stop at once;
-* a response status of `400` only when `10` requests in a row fail with it and
-  no request succeeds between them (a model that does not read images, or a
-  server that rejects every request).
+* a response status of `400`, or an answer that stopped at the cap (§8.1.10),
+  only when `10` requests in a row fail with one of them and no request
+  succeeds between them (a model that does not read images, a server that
+  rejects every request, or a cap that no answer fits in).
 
 A `400` that one request causes, for example a shot with more images or tokens
 than the server accepts, is a failure of that shot alone. It does not stop the
@@ -10337,6 +10391,7 @@ media:
     # prompt: "..."           # unset = the default prompt of §8.11.3; set but empty is CONFIG_INVALID
     image_height: 720         # keyframe height sent; never scaled up
     max_images: 1             # keyframes in one request, 1..8; the model server must accept that many
+    # max_output_tokens: 512  # answer cap of one request, at least 64; unset = 4096 (no cap for gemini); set it below the context of a local server
   onscreen_text:              # shot on-screen text (§8.12). Off by default. Needs shots.
     engine: off               # off | serve
     base_url: ""              # serve only, REQUIRED: the backend's http(s) root (POST /ocr)

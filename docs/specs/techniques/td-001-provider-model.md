@@ -1,7 +1,7 @@
 # td-001: Provider model & capability activation
 
 - **ID:** td-001
-- **Version:** 0.15.0
+- **Version:** 0.17.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -456,8 +456,25 @@ one request (the reference implementation sends at most 8 images, and at most
 sends it. An image is never fetched by URL, so a provider never reads a
 location that the corpus did not give it.
 
+**Output cap.** A vision step MAY bound its answer with a per-call cap, as a
+`chat` step can (8.1.11). The daemon sends the cap in the field of the kind:
+for `openai`, the cap field of the chat path (the reference implementation
+sends `max_completion_tokens`, and `max_tokens` to a server that refuses it);
+`max_tokens` for `anthropic`; and `generationConfig.maxOutputTokens` for
+`gemini`. A vision request with no cap of its own sends what earlier versions
+sent: `4096` for `openai` and `anthropic`, and no cap for `gemini` (the
+model's own limit applies). Shot captions bound their answer with
+`media.captions.max_output_tokens` when it is set (SPEC.md §8.11.1). With the key unset,
+a caption request has no cap of its own (SPEC.md §8.11.3). The chat request keys of
+8.1.11 do not change a vision cap.
+
 **Response.** The text of the first answer, as for `chat`. An empty answer is a
-valid answer. A model that rejects images, an HTTP error and a body that does
+valid answer. An answer that stopped at the cap is not a valid answer, because
+it is cut: the provider reports it with `finish_reason` `length` (`openai`),
+`stop_reason` `max_tokens` (`anthropic`) or `finishReason` `MAX_TOKENS`
+(`gemini`). It is a provider error with the codes of the chat path. It is not
+retryable, because the same request stops again. Its message names the cap
+that the daemon sent, or says that it sent none. A model that rejects images, an HTTP error and a body that does
 not decode are provider errors, with the codes of the chat path (df-008 §14.5).
 
 **Identity.** The vision provider, the normalized `base_url` and the model are
@@ -496,8 +513,9 @@ reasoning.
   every chat completion that a client of that profile sends, whichever step
   sends it: the `ask` answer, a query transform, contextual retrieval (SPEC §8.1.8),
   a summary (bs-003 §9.7), a translation (td-003 §8.6.2), and the synopsis
-  (SPEC §8.13) when its binding names the profile. They do not apply to `vision` (8.1.10). They have
-  no environment variable and no flag.
+  (SPEC §8.13) when its binding names the profile. They do not apply to
+  `vision` (8.1.10): a vision request has its own cap (8.1.10). They have no
+  environment variable and no flag.
 * **The effort value is passed through.** Servers accept different values (for
   example `none`, `low`, `high`, or a number), and a value that one server
   accepts, another can refuse. The daemon does not enumerate the values. It
@@ -508,11 +526,14 @@ reasoning.
 * **The cap of a completion.** A step that bounds its own answer has a
   per-call cap (in the reference implementation, 256 tokens for the
   hypothetical document of HyDE, 128 for a cross-lingual query variant,
-  `retrieval.contextual.max_tokens` for a context and
-  `media.synopsis.max_output_tokens` for a synopsis). Every other completion
-  (for example the `ask` answer) uses `chat_max_tokens`. The cap that the
-  daemon sends is that value plus `chat_reasoning_tokens`. `chat_max_tokens`
-  does not change a per-call cap. With the defaults every cap is the cap of
+  `retrieval.contextual.max_tokens` for a context,
+  `media.synopsis.max_output_tokens` for a synopsis and
+  `media.captions.max_output_tokens` for a shot caption). Every other
+  completion (for example the `ask` answer) uses `chat_max_tokens`. The cap
+  that the daemon sends is that value plus `chat_reasoning_tokens`. A shot
+  caption is a `vision` completion, not a `chat` completion, so the daemon
+  sends its cap with no allowance (8.1.10). `chat_max_tokens` does not change
+  a per-call cap. With the defaults every cap is the cap of
   earlier versions, and with no key set a request is unchanged byte for byte.
   Example: `chat_reasoning_tokens: 4096` gives a HyDE cap of 4352 and an `ask`
   cap of 8192.
@@ -835,6 +856,7 @@ it MUST NOT make ingestion fail.
 
 ## Changelog
 
+- **0.17.0**: mirrors spec 0.114.0: §8.1.10 gains the output cap of a vision request (the cap field of the chat path for `openai`, `max_tokens` for `anthropic`, `generationConfig.maxOutputTokens` for `gemini`; a request with no cap of its own sends `4096`, or no cap for `gemini`, as before). Shot captions send `media.captions.max_output_tokens` when it is set (SPEC.md §8.11.1). An answer that stopped at the cap is a provider error, not a valid answer. §8.1.11 lists the caption cap with the per-call caps; the chat request keys still do not apply to `vision`, so no allowance is added to it.
 - **0.15.0**: mirrors spec 0.110.0: §8.1.11 (new) the optional `kind: openai` chat request keys `chat_reasoning_effort` (passed through as `reasoning_effort`; unset = not sent), `chat_max_tokens` (default `4096`, the budget of a completion with no cap of its own) and `chat_reasoning_tokens` (default `0`, added to every cap); validation, a server refusal of the field or its value (one retry without it, remembered for the endpoint, model and value, one warning), the clear error for an answer budget that ran out, and the identity rule (the effort when set and the allowance when not `0` join the contextual and synopsis identities; `chat_max_tokens` joins none). §8.1.1 names the keys. §8.1.4: the contextual generator token covers the effort when set and the allowance when not `0`.
 - **0.14.0**: mirrors spec 0.105.0: §8.1.10 names shot captions (SPEC.md §8.11) as the first step that uses `vision`. No change to the capability.
 - **0.13.0**: mirrors spec 0.104.0: §8.1.2 gains the `vision` column (footnote ⁴: `kind: openai` vision is endpoint- and model-dependent); §8.1.10 (new) image input: an explicit binding only (never auto-selected), inline base64 request shapes per kind, the request bound, errors, identity and privacy.

@@ -12,7 +12,7 @@ The spec uses [SemVer](https://semver.org/): `MAJOR.MINOR.PATCH`
 
 **Pre-1.0 (beta) policy.** While the spec is `0.x` the project is pre-institutional and treated as **beta**: the `MAJOR` component stays `0`; **both** breaking wire/schema changes **and** new optional fields/tools bump the `MINOR` (e.g. `0.4.0 → 0.5.0`); only clarifications/doc-fixes bump the `PATCH`. (The SemVer table above describes post-`1.0` semantics — breaking → `MAJOR`, new optional → `MINOR` — and takes effect at `1.0.0`. The "Non-breaking additions" section below remains accurate: new optional surface is a `MINOR` bump in either regime.)
 
-**Current spec version:** `0.112.0`
+**Current spec version:** `0.114.0`
 
 This file is the **single source** for the current spec version. Every other
 document points here. An artifact under `spec/` carries a **Last changed in
@@ -61,6 +61,44 @@ Spec gaps identified during the review (see `<!-- spec-gap: ... -->` comments in
 - Error `data` envelope (`{"code": ..., "retryable": ...}`) was not documented
 - Tool execution errors return HTTP 200 with `isError: true`; this was not explicitly stated
 - Several error codes (`MISSING_FIELD`, `INVALID_FIELD`, `INVALID_RANGE`, `STORE_CORRUPT`, `INTERNAL_ERROR`, `FORBIDDEN_ORIGIN`, `METHOD_NOT_FOUND`) were absent from the taxonomy
+
+## 0.114.0: shot captions bound their answer
+
+One new optional key (`MINOR` per the pre-1.0 policy). With the key unset, a
+caption request is unchanged byte for byte, and no recorded caption identity
+changes.
+
+- §8.11.1 **`media.captions.max_output_tokens`** (unset by default, at least
+  `64`): the largest answer of the request for one shot. A set value that is
+  not an integer, or that is less than `64`, is `CONFIG_INVALID`.
+- §8.1.10 **Output cap.** A vision step MAY bound its answer with a per-call
+  cap: the cap field of the chat path for `openai`, `max_tokens` for
+  `anthropic`, and `generationConfig.maxOutputTokens` for `gemini`. A vision
+  request with no cap of its own sends what earlier versions sent (`4096`, or
+  no cap for `gemini`).
+- §8.1.10 **Response.** An answer that stopped at the cap (`finish_reason`
+  `length`, `stop_reason` `max_tokens`, `finishReason` `MAX_TOKENS`) is a
+  provider error, not retryable, and not a valid answer.
+- §8.11.3 **Answer budget.** A set key is the cap of each caption request,
+  for every kind. Unset, the request is the request of earlier versions. An
+  operator who serves the vision model with a small context sets the key
+  below that context. A cut answer is a failure of the shot, so a cut JSON
+  object is never stored as a plain caption.
+- §8.11.6: a cut answer is a caption failure, and it counts with the `400`
+  failures toward the stop after `10` in a row.
+- §8.1.11 lists the caption cap with the per-call caps. The chat request keys
+  still do not apply to `vision`, so no reasoning allowance is added to it.
+- §8.11.5 and §5.2: the cap joins the caption identity and the caption
+  `meta_json` only when it is set to a value other than `4096`. Thus no shot
+  is captioned again on upgrade. Another value is another identity, so a shot with no stored answer
+  under it is captioned again, as for the synopsis cap (§8.13.7).
+- §16.2 lists the key.
+- Mirrors: td-001 0.17.0, bs-011 0.31.0.
+- Motivation: a local vision server with a context of 4096 tokens rejected
+  every caption request with `400`, because each request asked for 4096 output
+  tokens. After 10 rejections in a row the step stopped for the run (§8.11.6),
+  and no shot of the video got a caption. No configuration could change the
+  cap: the chat request keys do not apply to `vision`.
 
 ## 0.112.0: search shares, withdrawn documents and silent footage
 
