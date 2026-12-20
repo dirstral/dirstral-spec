@@ -76,7 +76,15 @@ and the same section forbids a guess.
   `<profile>|` with an empty model, and not a model taken from another profile
   or an unobserved provider default. A `route_fallback_by` with an empty model is not copied.
 - §8.2.4 readers and §5.2: such a transcript is one more case of absent
-  `decoded_by`, which means no assertion. The reader order is unchanged.
+  `decoded_by`, which means no assertion. The reader order is unchanged, but
+  step 4 now covers every transcript that records `route`: the profile with
+  the model `language_routes` binds, or with `model` when the route is the
+  `provider` profile, or the profile alone. Before, a routed profile with no
+  bound model fell through to `provider` and `model` and named the active
+  engine, which can be another profile.
+- §8.2.4 fallback: on an `item` fallback to a default profile with no STT
+  model, `decoded_by` is absent, so the summary and the equality with
+  `route_fallback_by` now hold only when that profile binds a model.
 - Mirror: td-001 0.18.1.
 - Motivation: dir2mcp#1165, gap found in the code PR (dir2mcp#1235), which
   already behaves this way.

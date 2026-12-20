@@ -3877,8 +3877,8 @@ language list and no model ship, and every model choice stays the operator's.
     `fallback_from` joins the coalescing key of §8.2.2, so a fallen-back
     stretch is always its own entry. Under `item` the transcript records
     `route` as the default profile and `route_fallback_from` as the candidate
-    that failed, and `decoded_by` (below) names the default profile. A log
-    line names the candidate, the error class and the range or item.
+    that failed, and `decoded_by` (below) names the default profile when that
+    profile binds an STT model (0.115.1). A log line names the candidate, the error class and the range or item.
   * **Scope.** Under `item` the fallback applies to the route the identifier
     selected (above). A corpus routed by an operator pin (§8.2.1) keeps the
     failed item: the pin asserts the route, and decoding a pinned corpus on
@@ -4022,7 +4022,8 @@ language list and no model ship, and every model choice stays the operator's.
     item: the default profile when no route applies, the route candidate (an
     operator pin, §8.2.1, or the identifier report, above), or the default
     profile after a fallback. After a fallback `decoded_by` equals
-    `route_fallback_by`.
+    `route_fallback_by` when the default profile binds an STT model, and is
+    absent when it binds none (below).
   * **The model must be known (0.115.1).** Both halves of the value are
     required. The transcript records `decoded_by` only when the decoding
     profile binds an STT model (`stt_model`), the model a `language_routes`
@@ -4079,8 +4080,11 @@ language list and no model ship, and every model choice stays the operator's.
        (§5.2);
     3. a `window` transcript with `coverage.languages`: the `route` of each
        range;
-    4. a transcript that records `route` when `language_routes` binds a
-       model to that profile: that profile and model;
+    4. a transcript that records `route`: that profile, with the model that
+       `language_routes` binds to it, or with `model` when the route is the
+       `provider` profile, or the profile alone when neither names a model
+       (0.115.1). A route with no known model is never named by the active
+       `provider` and `model` of another profile;
     5. otherwise `provider` and `model`.
 * **Static validation.** Every `media.stt.language_providers` key MUST be a
   BCP-47 language tag whose primary subtag is 2 to 8 ASCII letters; any other
