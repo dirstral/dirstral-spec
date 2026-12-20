@@ -1,7 +1,7 @@
 # bs-011: Configuration (single file)
 
 - **ID:** bs-011
-- **Version:** 0.30.0
+- **Version:** 0.31.0
 - **Status:** Draft
 - **Supersedes:** —
 - **Superseded-by:** —
@@ -352,6 +352,7 @@ media:
     # prompt: "..."           # unset = the default prompt of SPEC.md §8.11.3; set but empty is CONFIG_INVALID
     image_height: 720         # keyframe height sent; never scaled up
     max_images: 1             # keyframes in one request, 1..8; the model server must accept that many
+    # max_output_tokens: 512  # answer cap of one request, at least 64; unset = 4096 (no cap for gemini); set it below the context of a local server
   onscreen_text:              # shot on-screen text (SPEC.md §8.12). Off by default. Needs shots.
     engine: off               # off | serve
     base_url: ""              # serve only, REQUIRED: the backend's http(s) root (POST /ocr)
@@ -495,6 +496,7 @@ security:
 
 ## Changelog
 
+- **0.31.0**: mirrors spec 0.114.0 (SPEC.md §8.11.1, §16.2): the `media.captions` block lists `max_output_tokens` (commented out: unset sends the request of earlier versions, `4096` or no cap for `gemini`; at least `64`), the cap of each caption request.
 - **0.30.0**: mirrors spec 0.110.0 (SPEC.md §8.1.11, §16.2): the template lists the optional `kind: openai` profile keys `chat_reasoning_effort` (unset, not sent), `chat_max_tokens` (`4096`) and `chat_reasoning_tokens` (`0`), commented out on the `local` profile.
 - **0.29.0**: mirrors spec 0.109.0 (SPEC.md §8.14.1, §16.2): the template lists the `media.faces` block (`engine` `off` by default, `base_url`, `image_height` `720`, `min_score` `0.6`, `min_face_px` `24`, `max_faces_per_frame` `32`, `timeout` `10m`, `timeout_per_media_second` `1.0`).
 - **0.28.0**: mirrors spec 0.108.0 (SPEC.md §8.13.1, §16.2): the template lists the `model.synopsis` block (`provider`, `model`; unset means the `chat` binding) and the `media.synopsis` block (`enabled` `false` by default, `prompt` and `final_prompt` unset for the default prompts, `max_input_chars` `200000`, `max_output_tokens` `4096`, `include_captions` `false`).
