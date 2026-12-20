@@ -15,7 +15,7 @@
 > docs are **Draft**; this file stays authoritative until each is reviewed and
 > marked **Stable**.
 
-**Spec version:** `0.115.0` (single source: [`spec/versioning.md`](../spec/versioning.md))
+**Spec version:** `0.115.1` (single source: [`spec/versioning.md`](../spec/versioning.md))
 
 **MCP protocol target:** `2025-11-25` (Streamable HTTP transport, sessions, tools, structured tool output)  
 **Primary goal:** one-command “deploy-now” directory RAG exposed as an **MCP Streamable HTTP** server, with an embedded on-disk index by default (**zero external infra required beyond model providers**; an external vector store MAY be configured but is never required — §6) and a single config file.  
@@ -669,8 +669,9 @@ deterministic from the representation (§8.1.9 "Persisted inputs").
 * `decoded_by`: optional (0.115.0): `<profile>|<model>`, the STT profile and
   model that decoded the text (§8.2.4). A machine STT transcript records it
   when one profile decoded the whole transcript, whether or not a language
-  route applied. A reader that names the engine of the transcript MUST use it
-  before `provider` and `model`, which keep their meaning (the active STT
+  route applied, and only when that profile binds an STT model (0.115.1). A
+  reader that names the engine of the transcript MUST use it before
+  `provider` and `model`, which keep their meaning (the active STT
   identity). It is not part of the derivation identity (§8.6.7). Absent means
   **no assertion**.
 * `duration_ms`: optional
@@ -3876,8 +3877,9 @@ language list and no model ship, and every model choice stays the operator's.
     `fallback_from` joins the coalescing key of §8.2.2, so a fallen-back
     stretch is always its own entry. Under `item` the transcript records
     `route` as the default profile and `route_fallback_from` as the candidate
-    that failed, and `decoded_by` (below) names the default profile. A log
-    line names the candidate, the error class and the range or item.
+    that failed, and `decoded_by` (below) names the default profile when that
+    profile binds an STT model (0.115.1). A log line names the candidate, the
+    error class and the range or item.
   * **Scope.** Under `item` the fallback applies to the route the identifier
     selected (above). A corpus routed by an operator pin (§8.2.1) keeps the
     failed item: the pin asserts the route, and decoding a pinned corpus on
@@ -4021,7 +4023,20 @@ language list and no model ship, and every model choice stays the operator's.
     item: the default profile when no route applies, the route candidate (an
     operator pin, §8.2.1, or the identifier report, above), or the default
     profile after a fallback. After a fallback `decoded_by` equals
-    `route_fallback_by`.
+    `route_fallback_by` when the default profile binds an STT model, and is
+    absent when it binds none (below).
+  * **The model must be known (0.115.1).** Both halves of the value are
+    required. The transcript records `decoded_by` only when the decoding
+    profile binds an STT model (`stt_model`), the model a `language_routes`
+    candidate names for it. When the profile binds no model, so the provider
+    chose its own default, or when the route names a profile that does not
+    resolve to an STT profile, the transcript MUST NOT record `decoded_by`.
+    An implementation MUST NOT record a profile with an empty model
+    (`<profile>|`) and MUST NOT fill the model from another profile or from a
+    provider default it did not observe. In particular, a `route_fallback_by`
+    with an empty model is not copied into `decoded_by`. The rule "MUST record
+    when one profile decoded the whole transcript" above applies only when the
+    model is known.
   * **Under `window`.** Each `coverage.languages` entry already records the
     profile of its range as `route` (§8.2.2). One profile decoded the whole
     transcript only when every entry names the same `route`, and the
@@ -4058,17 +4073,20 @@ language list and no model ship, and every model choice stays the operator's.
   * **Readers.** A reader that names the engine that produced the text of a
     transcript MUST use `decoded_by` when it is present. Absent means **no
     assertion** (§5.2): a transcript recorded before 0.115.0, a sidecar, a
-    translation, or a `window` transcript whose ranges name different
-    profiles. With no
-    `decoded_by`, the reader SHOULD use the first of these that applies:
+    translation, a `window` transcript whose ranges name different
+    profiles, or a transcript whose decoding profile binds no STT model. With
+    no `decoded_by`, the reader SHOULD use the first of these that applies:
     1. a sidecar transcript (§8.6.4): no engine, because the text is
        authored, not model-derived;
     2. a translated transcript: `translate_provider` and `translate_model`
        (§5.2);
     3. a `window` transcript with `coverage.languages`: the `route` of each
        range;
-    4. a transcript that records `route` when `language_routes` binds a
-       model to that profile: that profile and model;
+    4. a transcript that records `route`: that profile, with the model that
+       `language_routes` binds to it, or with `model` when the route is the
+       `provider` profile, or the profile alone when neither names a model
+       (0.115.1). A route with no known model is never named by the active
+       `provider` and `model` of another profile;
     5. otherwise `provider` and `model`.
 * **Static validation.** Every `media.stt.language_providers` key MUST be a
   BCP-47 language tag whose primary subtag is 2 to 8 ASCII letters; any other
