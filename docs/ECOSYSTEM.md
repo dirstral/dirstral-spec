@@ -1,11 +1,15 @@
-# ECOSYSTEM.md
+# The Elsefind ecosystem
 
-## dir2mcp in the agent web stack
+## Searching across archives
 
-### Summary
-`dir2mcp` is the deployment primitive that turns private data (a directory) into a standard **MCP tool server**. The broader ecosystem vision is that MCP endpoints become **composable services** on an “agent web,” and x402 enables machine-payable access to those services.
+`dir2mcp` turns a local directory into an MCP server. An operator can enable
+[search shares v1](../spec/shares/v1/README.md) to grant other people access to
+selected material. The `elsefind` CLI queries the publishers the user selects.
+Each publisher sees the query and controls which results it returns.
 
-This document describes the ecosystem layer around `dir2mcp`: discovery, trust, metering, and payments—with an optional **native x402 mode** in `dir2mcp` and optional external gateway/marketplace layers.
+This document explores discovery, trust, metering and payments around
+`dir2mcp`. The reference server supports optional x402 payments on its
+ordinary MCP endpoint. Search shares v1 require x402 to be off.
 
 ---
 

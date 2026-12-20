@@ -19,7 +19,7 @@ Operational guide for coding agents working in this repository.
 
 ## Project summary
 
-dirstral-spec is the canonical, implementation-neutral contract for the Dirstral
+elsefind-spec is the canonical, implementation-neutral contract for the Elsefind
 MCP ecosystem: protocol and tool contracts, JSON schemas, the error taxonomy, the
 versioning/compatibility policy, and the x402 payment extension. Implementations
 (e.g. `dir2mcp`) vendor it as a git submodule and must conform to it. MCP protocol

@@ -1,4 +1,10 @@
-# VISION.md
+# Elsefind vision
+
+Elsefind connects archives that people operate independently. For example, a
+newsroom and a research lab can each use `dir2mcp` to publish a
+[search share](../spec/shares/v1/README.md). An authorized reader can search
+both archives with `elsefind` and see which source supports each result.
+Each owner controls its index and can revoke access.
 
 This document is intentionally product-level. Normative technical contracts and implementation details live in [SPEC.md](SPEC.md).
 
